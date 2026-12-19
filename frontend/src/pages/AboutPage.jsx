@@ -120,6 +120,8 @@ export default function AboutPage() {
   const [openFaqIndex, setOpenFaqIndex] = useState(0)
 
   const isTr = lang === 'tr'
+  // Page copy not (yet) in i18n resources: pick the visitor's language, English as fallback.
+  const pickCopy = (copy) => copy[lang] ?? copy.en
 
   const heroBadge = t('aboutPage.badge', {
     defaultValue: isTr ? 'Nest Social • Yeni Nesil Sosyal Deneyim' : 'Nest Social • Next-Gen Experience',
@@ -213,12 +215,12 @@ export default function AboutPage() {
   const highlights = Array.isArray(rawHighlights) && rawHighlights.length > 0
     ? rawHighlights
     : [
-        isTr ? 'Kayıt için telefon numarası veya T.C. kimlik zorunluluğu yok' : 'No phone number or government ID needed to register',
-        isTr ? 'Uçtan uca WebRTC sesli ve görüntülü canlı arama' : 'Crystal-clear WebRTC audio & video calling in browser',
-        isTr ? 'Akıcı dikey Loop video akışı ve gelişmiş oynatıcı' : 'Fluid vertical Loop video player with smooth controls',
-        isTr ? 'Ortak ilgi alanlarına özel açık ve kapalı gruplar' : 'Curated public & private interest groups and discussions',
-        isTr ? 'Gizli profil modu ve onaylı takipçi filtreleme' : 'Hidden profile mode & selective follower discovery',
-        isTr ? 'Modern karanlık/aydınlık tema ve çok dilli mimari' : 'High-contrast dark/light modes with 4 language options',
+        pickCopy({ tr: 'Kayıt için telefon numarası veya T.C. kimlik zorunluluğu yok', en: 'No phone number or government ID needed to register', de: 'Keine Telefonnummer und kein Ausweis für die Registrierung nötig', es: 'No necesitas número de teléfono ni documento de identidad para registrarte' }),
+        pickCopy({ tr: 'Uçtan uca WebRTC sesli ve görüntülü canlı arama', en: 'Crystal-clear WebRTC audio & video calling in browser', de: 'Glasklare WebRTC-Audio- und Videoanrufe direkt im Browser', es: 'Llamadas de audio y vídeo WebRTC nítidas directamente en el navegador' }),
+        pickCopy({ tr: 'Akıcı dikey Loop video akışı ve gelişmiş oynatıcı', en: 'Fluid vertical Loop video player with smooth controls', de: 'Flüssiger vertikaler Loop-Videoplayer mit komfortabler Steuerung', es: 'Reproductor vertical de vídeos Loop fluido y con controles cómodos' }),
+        pickCopy({ tr: 'Ortak ilgi alanlarına özel açık ve kapalı gruplar', en: 'Curated public & private interest groups and discussions', de: 'Kuratierte öffentliche und private Interessengruppen und Diskussionen', es: 'Grupos de interés públicos y privados con debates seleccionados' }),
+        pickCopy({ tr: 'Gizli profil modu ve onaylı takipçi filtreleme', en: 'Hidden profile mode & selective follower discovery', de: 'Verborgener Profilmodus und gezielte Follower-Freigabe', es: 'Modo de perfil oculto y aprobación selectiva de seguidores' }),
+        pickCopy({ tr: 'Modern karanlık/aydınlık tema ve çok dilli mimari', en: 'High-contrast dark/light modes with 4 language options', de: 'Kontrastreicher Hell- und Dunkelmodus mit 4 Sprachen', es: 'Modos claro y oscuro de alto contraste con 4 idiomas' }),
       ]
 
   const featureTabs = [
@@ -232,9 +234,12 @@ export default function AboutPage() {
           ? 'Metinler, yüksek çözünürlüklü fotoğraflar, videolar, etiketler ve kullanıcı etiketlemeleri ile düşüncelerinizi anında paylaşın. İlgi alanlarınıza göre filtrelenen akışta yeni içerik üreticileri keşfedin.'
           : 'Share text updates, media galleries, hashtags, and mentions. Discover creators in a fast, clean chronological or trending stream.',
       }),
-      bulletPoints: isTr
-        ? ['Gelişmiş gönderi düzenleyici', 'Medya galerisi ve video oynatıcı', 'Popüler konu etiketleri (#trendler)', 'Yorum dizileri ve mikro etkileşimler']
-        : ['Advanced post composer', 'Media galleries & video player', 'Trending hashtag discovery', 'Threaded comments & micro-reactions'],
+      bulletPoints: pickCopy({
+        tr: ['Gelişmiş gönderi düzenleyici', 'Medya galerisi ve video oynatıcı', 'Popüler konu etiketleri (#trendler)', 'Yorum dizileri ve mikro etkileşimler'],
+        en: ['Advanced post composer', 'Media galleries & video player', 'Trending hashtag discovery', 'Threaded comments & micro-reactions'],
+        de: ['Erweiterter Beitragseditor', 'Mediengalerien & Videoplayer', 'Trend-Hashtags entdecken', 'Kommentar-Threads & Mikro-Reaktionen'],
+        es: ['Editor de publicaciones avanzado', 'Galerías multimedia y reproductor de vídeo', 'Descubrimiento de hashtags en tendencia', 'Comentarios en hilo y microreacciones'],
+      }),
     },
     {
       id: 'loop',
@@ -246,9 +251,12 @@ export default function AboutPage() {
           ? 'Kısa formatlı dikey videolar arasında yumuşak kaydırma ile gezinin. Ses kontrolleri, yorum paneli ve anlık paylaşım araçlarıyla en sevdiğiniz anları toplulukla paylaşın.'
           : 'Swipe through short-form vertical videos with fluid controls, responsive audio toggle, and fast community engagement.',
       }),
-      bulletPoints: isTr
-        ? ['Dikey video keşif ekranı', 'HLS destekli optimize video akışı', 'Yorum ve beğeni etkileşimleri', 'Hızlı ses kapatma/açma kontrolleri']
-        : ['Dedicated vertical video stage', 'Optimized HLS streaming', 'Instant likes and side-panel comments', 'Keyboard and touch-friendly controls'],
+      bulletPoints: pickCopy({
+        tr: ['Dikey video keşif ekranı', 'HLS destekli optimize video akışı', 'Yorum ve beğeni etkileşimleri', 'Hızlı ses kapatma/açma kontrolleri'],
+        en: ['Dedicated vertical video stage', 'Optimized HLS streaming', 'Instant likes and side-panel comments', 'Keyboard and touch-friendly controls'],
+        de: ['Eigene Bühne für Hochformat-Videos', 'Optimiertes HLS-Streaming', 'Sofortige Likes und Kommentare im Seitenpanel', 'Tastatur- und touchfreundliche Steuerung'],
+        es: ['Escenario dedicado para vídeo vertical', 'Streaming HLS optimizado', 'Me gusta instantáneos y comentarios en panel lateral', 'Controles cómodos con teclado y táctiles'],
+      }),
     },
     {
       id: 'groups',
@@ -260,9 +268,12 @@ export default function AboutPage() {
           ? 'Ortak tutkularınızı paylaşan insanlarla açık veya kapalı gruplarda bir araya gelin. Kendi topluluğunuzu oluşturun, kuralları belirleyin ve üyelerinizle doğrudan etkileşime geçin.'
           : 'Create or join public and private groups tailored to your passions. Set rules, invite members, and cultivate your own digital circle.',
       }),
-      bulletPoints: isTr
-        ? ['Açık veya özel üyelikli topluluklar', 'Grup içi gönderi akışı ve duyurular', 'Yönetici ve moderatör araçları', 'Grup içi arama ve öneriler']
-        : ['Public or invite-only privacy settings', 'Dedicated group feed & announcements', 'Admin & moderator management tools', 'Group discovery and member roles'],
+      bulletPoints: pickCopy({
+        tr: ['Açık veya özel üyelikli topluluklar', 'Grup içi gönderi akışı ve duyurular', 'Yönetici ve moderatör araçları', 'Grup içi arama ve öneriler'],
+        en: ['Public or invite-only privacy settings', 'Dedicated group feed & announcements', 'Admin & moderator management tools', 'Group discovery and member roles'],
+        de: ['Öffentliche oder nur auf Einladung zugängliche Gruppen', 'Eigener Gruppen-Feed & Ankündigungen', 'Verwaltungstools für Admins & Moderatoren', 'Gruppen entdecken und Mitgliederrollen'],
+        es: ['Privacidad pública o solo por invitación', 'Feed y anuncios propios del grupo', 'Herramientas para administradores y moderadores', 'Descubrimiento de grupos y roles de miembros'],
+      }),
     },
     {
       id: 'chat',
@@ -274,9 +285,12 @@ export default function AboutPage() {
           ? 'Soket altyapısıyla anında birebir mesajlaşın, görsel paylaşın ve doğrudan tarayıcınızdan WebRTC protokolüyle sesli/görüntülü aramalar gerçekleştirin.'
           : 'Send instant direct messages, share images and voice notes, and initiate crystal-clear WebRTC voice or video calls right from your browser.',
       }),
-      bulletPoints: isTr
-        ? ['Gerçek zamanlı soket mesajlaşma', 'Tarayıcı içi WebRTC sesli/görüntülü arama', 'Görsel ve sesli mesaj gönderme', 'Çevrim içi / son görülme durumu']
-        : ['Low-latency socket messaging', 'Peer-to-peer WebRTC voice & video calls', 'Media & voice message attachments', 'Online presence indicators'],
+      bulletPoints: pickCopy({
+        tr: ['Gerçek zamanlı soket mesajlaşma', 'Tarayıcı içi WebRTC sesli/görüntülü arama', 'Görsel ve sesli mesaj gönderme', 'Çevrim içi / son görülme durumu'],
+        en: ['Low-latency socket messaging', 'Peer-to-peer WebRTC voice & video calls', 'Media & voice message attachments', 'Online presence indicators'],
+        de: ['Messaging mit geringer Latenz über Sockets', 'Peer-to-Peer-WebRTC-Sprach- & Videoanrufe', 'Medien- & Sprachnachrichten als Anhang', 'Online-Statusanzeige'],
+        es: ['Mensajería por sockets de baja latencia', 'Llamadas de voz y vídeo WebRTC entre pares', 'Adjuntos multimedia y mensajes de voz', 'Indicadores de presencia en línea'],
+      }),
     },
     {
       id: 'privacy',
@@ -288,9 +302,12 @@ export default function AboutPage() {
           ? 'Hesabınızı tek tıkla gizli moda alın, takipçi onaylarını yönetin, istenmeyen kullanıcıları engelleyin veya şüpheli içerikleri hızlıca moderasyon ekibimize iletin.'
           : 'Toggle hidden profiles, approve followers, block bad actors, and report inappropriate behavior to keep your space comfortable.',
       }),
-      bulletPoints: isTr
-        ? ['Gizli profil modu (yalnızca onaylı takipçiler)', 'Telefon ve TC kimlik bilgisi talep edilmez', 'Kullanıcı engelleme ve raporlama sistemi', 'Profil doğrulama ve rozet başvuru süreci']
-        : ['Hidden profile option', 'Zero phone or identity card requirements', 'Block & report protection mechanisms', 'Verification request review workflow'],
+      bulletPoints: pickCopy({
+        tr: ['Gizli profil modu (yalnızca onaylı takipçiler)', 'Telefon ve TC kimlik bilgisi talep edilmez', 'Kullanıcı engelleme ve raporlama sistemi', 'Profil doğrulama ve rozet başvuru süreci'],
+        en: ['Hidden profile option', 'Zero phone or identity card requirements', 'Block & report protection mechanisms', 'Verification request review workflow'],
+        de: ['Option für ein verborgenes Profil', 'Keine Telefonnummer oder Ausweis erforderlich', 'Schutz durch Blockieren & Melden', 'Prüfprozess für Verifizierungsanfragen'],
+        es: ['Opción de perfil oculto', 'Sin requisito de teléfono ni documento de identidad', 'Mecanismos de bloqueo y denuncia', 'Proceso de revisión de solicitudes de verificación'],
+      }),
     },
   ]
 
@@ -301,40 +318,28 @@ export default function AboutPage() {
     ? rawFaqs
     : [
         {
-          q: isTr ? 'Kayıt olmak için telefon numarası veya kimlik gerekiyor mu?' : 'Do I need a phone number or ID to sign up?',
-          a: isTr
-            ? 'Hayır. Nest Social kullanıcı mahremiyetine saygı duyar. Kayıt olmak için yalnızca geçerli bir kullanıcı adı, e-posta adresi ve şifre yeterlidir. Telefon numaranızı veya kimlik kartı bilgilerinizi asla zorunlu tutmuyoruz.'
-            : 'No. Nest Social respects your privacy. To create an account, all you need is a username, email address, and password. We never require your phone number or government identity documents.',
+          q: pickCopy({ tr: 'Kayıt olmak için telefon numarası veya kimlik gerekiyor mu?', en: 'Do I need a phone number or ID to sign up?', de: 'Brauche ich für die Registrierung eine Telefonnummer oder einen Ausweis?', es: '¿Necesito un número de teléfono o un documento de identidad para registrarme?' }),
+          a: pickCopy({ tr: 'Hayır. Nest Social kullanıcı mahremiyetine saygı duyar. Kayıt olmak için yalnızca geçerli bir kullanıcı adı, e-posta adresi ve şifre yeterlidir. Telefon numaranızı veya kimlik kartı bilgilerinizi asla zorunlu tutmuyoruz.', en: 'No. Nest Social respects your privacy. To create an account, all you need is a username, email address, and password. We never require your phone number or government identity documents.', de: 'Nein. Nest Social respektiert deine Privatsphäre. Für ein Konto brauchst du nur einen Benutzernamen, eine E-Mail-Adresse und ein Passwort. Wir verlangen niemals deine Telefonnummer oder amtliche Ausweisdokumente.', es: 'No. Nest Social respeta tu privacidad. Para crear una cuenta solo necesitas un nombre de usuario, un correo electrónico y una contraseña. Nunca pedimos tu número de teléfono ni documentos de identidad oficiales.' }),
         },
         {
-          q: isTr ? 'Profilimi nasıl gizli yapabilirim?' : 'Can I make my profile private or hidden?',
-          a: isTr
-            ? 'Profil ayarlarınızdan veya Gizli Profil menüsünden hesabınızı dilediğiniz an gizli moda alabilirsiniz. Gizli modda paylaşımlarınız yalnızca onayladığınız takipçiler tarafından görülebilir.'
-            : 'Yes. You can switch your account to Hidden Profile mode at any time from your settings. Only approved followers will see your posts and activity.',
+          q: pickCopy({ tr: 'Profilimi nasıl gizli yapabilirim?', en: 'Can I make my profile private or hidden?', de: 'Kann ich mein Profil privat oder verborgen machen?', es: '¿Puedo hacer mi perfil privado u oculto?' }),
+          a: pickCopy({ tr: 'Profil ayarlarınızdan veya Gizli Profil menüsünden hesabınızı dilediğiniz an gizli moda alabilirsiniz. Gizli modda paylaşımlarınız yalnızca onayladığınız takipçiler tarafından görülebilir.', en: 'Yes. You can switch your account to Hidden Profile mode at any time from your settings. Only approved followers will see your posts and activity.', de: 'Ja. Du kannst dein Konto jederzeit in den Einstellungen in den Modus „Verborgenes Profil“ versetzen. Dann sehen nur bestätigte Follower deine Beiträge und Aktivitäten.', es: 'Sí. Puedes pasar tu cuenta al modo Perfil oculto en cualquier momento desde los ajustes. Solo los seguidores que apruebes verán tus publicaciones y tu actividad.' }),
         },
         {
-          q: isTr ? 'Nest Social kullanıcı verilerini satıyor mu veya reklam baskısı var mı?' : 'Does Nest Social sell user data or push invasive ads?',
-          a: isTr
-            ? 'Kesinlikle hayır. Verileriniz hiçbir üçüncü tarafa veya veri simsarına satılmaz. Akışımızda aldatıcı izleyiciler veya saldırgan reklam duvarları bulunmaz; deneyimimiz tamamen içerik ve topluluk odaklıdır.'
-            : 'Never. Your data is not sold to data brokers or third-party advertisers. Your experience remains clean, respectful, and content-first.',
+          q: pickCopy({ tr: 'Nest Social kullanıcı verilerini satıyor mu veya reklam baskısı var mı?', en: 'Does Nest Social sell user data or push invasive ads?', de: 'Verkauft Nest Social Nutzerdaten oder zeigt aufdringliche Werbung?', es: '¿Vende Nest Social los datos de los usuarios o muestra publicidad invasiva?' }),
+          a: pickCopy({ tr: 'Kesinlikle hayır. Verileriniz hiçbir üçüncü tarafa veya veri simsarına satılmaz. Akışımızda aldatıcı izleyiciler veya saldırgan reklam duvarları bulunmaz; deneyimimiz tamamen içerik ve topluluk odaklıdır.', en: 'Never. Your data is not sold to data brokers or third-party advertisers. Your experience remains clean, respectful, and content-first.', de: 'Niemals. Deine Daten werden nicht an Datenhändler oder Drittanbieter-Werbetreibende verkauft. Dein Erlebnis bleibt aufgeräumt, respektvoll und inhaltsorientiert.', es: 'Nunca. Tus datos no se venden a intermediarios de datos ni a anunciantes externos. Tu experiencia sigue siendo limpia, respetuosa y centrada en el contenido.' }),
         },
         {
-          q: isTr ? 'Gönderiler ile Loop videoları arasındaki fark nedir?' : 'What is the difference between standard Posts and Loops?',
-          a: isTr
-            ? 'Gönderiler metin, fotoğraf galerileri ve etiketler içeren klasik paylaşımlardır. Loop ise mobil ve masaüstünde dikey, akıcı ve kesintisiz video keşfi sunan özel bir video alanıdır.'
-            : 'Posts are standard social updates with text, photos, and links. Loops are dedicated vertical short-form videos with an immersive player.',
+          q: pickCopy({ tr: 'Gönderiler ile Loop videoları arasındaki fark nedir?', en: 'What is the difference between standard Posts and Loops?', de: 'Was ist der Unterschied zwischen normalen Beiträgen und Loops?', es: '¿Qué diferencia hay entre las publicaciones normales y los Loops?' }),
+          a: pickCopy({ tr: 'Gönderiler metin, fotoğraf galerileri ve etiketler içeren klasik paylaşımlardır. Loop ise mobil ve masaüstünde dikey, akıcı ve kesintisiz video keşfi sunan özel bir video alanıdır.', en: 'Posts are standard social updates with text, photos, and links. Loops are dedicated vertical short-form videos with an immersive player.', de: 'Beiträge sind klassische Updates mit Text, Fotos und Links. Loops sind vertikale Kurzvideos mit einem eigenen, immersiven Player.', es: 'Las publicaciones son actualizaciones con texto, fotos y enlaces. Los Loops son vídeos cortos verticales con un reproductor inmersivo propio.' }),
         },
         {
-          q: isTr ? 'Sesli ve görüntülü aramalar nasıl çalışıyor?' : 'How do voice and video calls work?',
-          a: isTr
-            ? 'Aramalar doğrudan tarayıcınız üzerinden modern WebRTC teknolojisiyle güvenle gerçekleşir. Ek bir uygulama yüklemenize gerek kalmadan arkadaşlarınızla sesli veya görüntülü görüşebilirsiniz.'
-            : 'Calls use secure WebRTC peer-to-peer technology directly in your browser without requiring external software.',
+          q: pickCopy({ tr: 'Sesli ve görüntülü aramalar nasıl çalışıyor?', en: 'How do voice and video calls work?', de: 'Wie funktionieren Sprach- und Videoanrufe?', es: '¿Cómo funcionan las llamadas de voz y vídeo?' }),
+          a: pickCopy({ tr: 'Aramalar doğrudan tarayıcınız üzerinden modern WebRTC teknolojisiyle güvenle gerçekleşir. Ek bir uygulama yüklemenize gerek kalmadan arkadaşlarınızla sesli veya görüntülü görüşebilirsiniz.', en: 'Calls use secure WebRTC peer-to-peer technology directly in your browser without requiring external software.', de: 'Anrufe nutzen sichere Peer-to-Peer-WebRTC-Technologie direkt im Browser, ohne zusätzliche Software.', es: 'Las llamadas usan tecnología WebRTC segura entre pares directamente en tu navegador, sin necesidad de software adicional.' }),
         },
         {
-          q: isTr ? 'Bir soru veya öneri durumunda nasıl ulaşabilirim?' : 'How can I get help or submit suggestions?',
-          a: isTr
-            ? 'Görüşleriniz bizim için değerlidir. İletişim sayfamızdan veya doğrudan info@nest-sc.com adresinden ekibimize dilediğiniz an ulaşabilirsiniz.'
-            : 'You can reach our team anytime via the Contact page or directly by sending an email to info@nest-sc.com.',
+          q: pickCopy({ tr: 'Bir soru veya öneri durumunda nasıl ulaşabilirim?', en: 'How can I get help or submit suggestions?', de: 'Wie bekomme ich Hilfe oder kann Vorschläge einreichen?', es: '¿Cómo puedo obtener ayuda o enviar sugerencias?' }),
+          a: pickCopy({ tr: 'Görüşleriniz bizim için değerlidir. İletişim sayfamızdan veya doğrudan info@nest-sc.com adresinden ekibimize dilediğiniz an ulaşabilirsiniz.', en: 'You can reach our team anytime via the Contact page or directly by sending an email to info@nest-sc.com.', de: 'Du erreichst unser Team jederzeit über die Kontaktseite oder per E-Mail an info@nest-sc.com.', es: 'Puedes contactar con nuestro equipo en cualquier momento desde la página de Contacto o escribiendo a info@nest-sc.com.' }),
         },
       ]
 
@@ -351,7 +356,7 @@ export default function AboutPage() {
             className="flex items-center gap-2 text-left transition hover:text-text cursor-pointer"
           >
             <span className="size-1.5 rounded-full bg-primary" />
-            <span>{isTr ? 'Giriş & Vizyon' : 'Vision & Overview'}</span>
+            <span>{pickCopy({ tr: 'Giriş & Vizyon', en: 'Vision & Overview', de: 'Vision & Überblick', es: 'Visión y resumen' })}</span>
           </button>
           <button
             type="button"
@@ -359,7 +364,7 @@ export default function AboutPage() {
             className="flex items-center gap-2 text-left transition hover:text-text cursor-pointer"
           >
             <span className="size-1.5 rounded-full bg-primary" />
-            <span>{isTr ? 'Temel Değerlerimiz' : 'Our Core Values'}</span>
+            <span>{pickCopy({ tr: 'Temel Değerlerimiz', en: 'Our Core Values', de: 'Unsere Grundwerte', es: 'Nuestros valores' })}</span>
           </button>
           <button
             type="button"
@@ -367,7 +372,7 @@ export default function AboutPage() {
             className="flex items-center gap-2 text-left transition hover:text-text cursor-pointer"
           >
             <span className="size-1.5 rounded-full bg-primary" />
-            <span>{isTr ? 'Manifestomuz & Hikaye' : 'Our Manifesto'}</span>
+            <span>{pickCopy({ tr: 'Manifestomuz & Hikaye', en: 'Our Manifesto', de: 'Unser Manifest', es: 'Nuestro manifiesto' })}</span>
           </button>
           <button
             type="button"
@@ -375,7 +380,7 @@ export default function AboutPage() {
             className="flex items-center gap-2 text-left transition hover:text-text cursor-pointer"
           >
             <span className="size-1.5 rounded-full bg-primary" />
-            <span>{isTr ? 'Platform Özellikleri' : 'Platform Features'}</span>
+            <span>{pickCopy({ tr: 'Platform Özellikleri', en: 'Platform Features', de: 'Plattformfunktionen', es: 'Funciones de la plataforma' })}</span>
           </button>
           <button
             type="button"
@@ -383,13 +388,13 @@ export default function AboutPage() {
             className="flex items-center gap-2 text-left transition hover:text-text cursor-pointer"
           >
             <span className="size-1.5 rounded-full bg-primary" />
-            <span>{isTr ? 'Sıkça Sorulan Sorular' : 'FAQ'}</span>
+            <span>{pickCopy({ tr: 'Sıkça Sorulan Sorular', en: 'FAQ', de: 'FAQ', es: 'Preguntas frecuentes' })}</span>
           </button>
         </nav>
 
         <div className="mt-4 border-t border-border pt-3">
           <p className="text-[11px] text-muted">
-            {isTr ? 'Sorularınız veya talepleriniz için:' : 'For questions or inquiries:'}
+            {pickCopy({ tr: 'Sorularınız veya talepleriniz için:', en: 'For questions or inquiries:', de: 'Für Fragen oder Anliegen:', es: 'Para preguntas o consultas:' })}
           </p>
           <a
             href="mailto:info@nest-sc.com"
@@ -403,15 +408,15 @@ export default function AboutPage() {
 
       {!isAuthenticated && (
         <div className="rounded-lg border border-border bg-secondary p-4 text-xs">
-          <p className="font-semibold text-text">{isTr ? 'Aramıza Katılın' : 'Join Our Community'}</p>
+          <p className="font-semibold text-text">{pickCopy({ tr: 'Aramıza Katılın', en: 'Join Our Community', de: 'Werde Teil unserer Community', es: 'Únete a nuestra comunidad' })}</p>
           <p className="mt-1 text-muted">
-            {isTr ? 'Telefon numarası gerekmeden saniyeler içinde hesabınızı açın.' : 'Create an account in seconds without a phone number.'}
+            {pickCopy({ tr: 'Telefon numarası gerekmeden saniyeler içinde hesabınızı açın.', en: 'Create an account in seconds without a phone number.', de: 'Erstelle in Sekunden ein Konto – ohne Telefonnummer.', es: 'Crea una cuenta en segundos sin número de teléfono.' })}
           </p>
           <Link
             to={`/${lang}/signup?source=about`}
             className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-semibold !text-white transition hover:bg-primary-hover"
           >
-            <span>{isTr ? 'Hemen Kaydol' : 'Sign Up Free'}</span>
+            <span>{pickCopy({ tr: 'Hemen Kaydol', en: 'Sign Up Free', de: 'Kostenlos registrieren', es: 'Regístrate gratis' })}</span>
             <ArrowRightIcon className="size-3.5" />
           </Link>
         </div>
@@ -605,7 +610,7 @@ export default function AboutPage() {
                     {t('aboutPage.highlightsTitle', { defaultValue: isTr ? 'Neden Nest Social?' : 'Why Nest Social?' })}
                   </h3>
                   <p className="mt-1 text-xs text-muted">
-                    {isTr ? 'Geleneksel sosyal ağlardan ayıran temel ilkelerimiz:' : 'What sets us apart from traditional networks:'}
+                    {pickCopy({ tr: 'Geleneksel sosyal ağlardan ayıran temel ilkelerimiz:', en: 'What sets us apart from traditional networks:', de: 'Was uns von klassischen Netzwerken unterscheidet:', es: 'Lo que nos diferencia de las redes tradicionales:' })}
                   </p>
 
                   <ul className="mt-3.5 space-y-2.5 text-xs text-text">
@@ -625,7 +630,7 @@ export default function AboutPage() {
                     to={`/${lang}/contact`}
                     className="flex items-center justify-between text-xs font-semibold text-primary hover:underline"
                   >
-                    <span>{isTr ? 'Topluluk İlkeleri & İletişim' : 'Community Guidelines & Contact'}</span>
+                    <span>{pickCopy({ tr: 'Topluluk İlkeleri & İletişim', en: 'Community Guidelines & Contact', de: 'Community-Richtlinien & Kontakt', es: 'Normas de la comunidad y contacto' })}</span>
                     <ArrowRightIcon className="size-3" />
                   </Link>
                 </div>
@@ -690,7 +695,7 @@ export default function AboutPage() {
 
                   <div className="pt-2">
                     <p className="text-xs font-semibold uppercase tracking-wider text-soft">
-                      {isTr ? 'Öne Çıkan Özellikler:' : 'Key Capabilities:'}
+                      {pickCopy({ tr: 'Öne Çıkan Özellikler:', en: 'Key Capabilities:', de: 'Wichtigste Funktionen:', es: 'Funciones principales:' })}
                     </p>
                     <ul className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                       {activeTabContent.bulletPoints.map((item, idx) => (
@@ -710,14 +715,14 @@ export default function AboutPage() {
                     </div>
                     <p className="mt-2.5 text-sm font-bold text-text">{activeTabContent.label}</p>
                     <p className="mt-1 text-xs text-muted">
-                      {isTr ? 'Nest Social ile anında deneyimleyin.' : 'Experience directly inside Nest Social.'}
+                      {pickCopy({ tr: 'Nest Social ile anında deneyimleyin.', en: 'Experience directly inside Nest Social.', de: 'Direkt in Nest Social ausprobieren.', es: 'Pruébalo directamente en Nest Social.' })}
                     </p>
                     {activeTabContent.id === 'loop' && (
                       <Link
                         to={`/${lang}/loop`}
                         className="mt-3.5 inline-flex items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-text hover:bg-secondary transition w-full sm:w-auto min-h-[38px] sm:min-h-0"
                       >
-                        <span>{isTr ? 'Loop Videolarını Aç' : 'Watch Loops'}</span>
+                        <span>{pickCopy({ tr: 'Loop Videolarını Aç', en: 'Watch Loops', de: 'Loops ansehen', es: 'Ver Loops' })}</span>
                         <ArrowRightIcon className="size-3" />
                       </Link>
                     )}
@@ -726,7 +731,7 @@ export default function AboutPage() {
                         to={`/${lang}/groups`}
                         className="mt-3.5 inline-flex items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-text hover:bg-secondary transition w-full sm:w-auto min-h-[38px] sm:min-h-0"
                       >
-                        <span>{isTr ? 'Grupları Gör' : 'Browse Groups'}</span>
+                        <span>{pickCopy({ tr: 'Grupları Gör', en: 'Browse Groups', de: 'Gruppen durchsuchen', es: 'Explorar grupos' })}</span>
                         <ArrowRightIcon className="size-3" />
                       </Link>
                     )}
@@ -735,7 +740,7 @@ export default function AboutPage() {
                         to={`/${lang}/`}
                         className="mt-3.5 inline-flex items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-text hover:bg-secondary transition w-full sm:w-auto min-h-[38px] sm:min-h-0"
                       >
-                        <span>{isTr ? 'Akışı Aç' : 'Go to Feed'}</span>
+                        <span>{pickCopy({ tr: 'Akışı Aç', en: 'Go to Feed', de: 'Zum Feed', es: 'Ir al feed' })}</span>
                         <ArrowRightIcon className="size-3" />
                       </Link>
                     )}
@@ -822,7 +827,7 @@ export default function AboutPage() {
                     to={`/${lang}/`}
                     className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold !text-white transition hover:bg-primary-hover w-full sm:w-auto"
                   >
-                    <span>{isTr ? 'Akışa Devam Et' : 'Go to Feed'}</span>
+                    <span>{pickCopy({ tr: 'Akışa Devam Et', en: 'Go to Feed', de: 'Zum Feed', es: 'Ir al feed' })}</span>
                     <ArrowRightIcon />
                   </Link>
                 ) : (

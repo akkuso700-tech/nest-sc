@@ -6,7 +6,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
     <script>
       (() => {
-        const savedTheme = window.localStorage.getItem('Nest Social')
+        // Must match THEME_STORAGE_KEY in src/store/useThemeStore.ts
+        // (scripts/theme-storage-key.test.mjs checks this).
+        let savedTheme = null
+        try {
+          savedTheme = window.localStorage.getItem('my-social-1-theme')
+        } catch {
+          // Storage can be blocked (privacy modes); fall back to the OS preference.
+        }
         const theme =
           savedTheme === 'dark' || savedTheme === 'light'
             ? savedTheme
@@ -18,15 +25,33 @@
       })()
     </script>
     <script>
+      // Cookie consent bootstrap. Must run before the Analytics tag.
+      // Storage key and version must match src/lib/cookieConsent.js
+      // (scripts/cookie-consent.test.mjs checks this).
       (() => {
         const gtagId = 'G-K71B9ENCSS'
-        const bootstrapGtag = () => {
-          if (window.__nestGtagLoaded) return
-          window.__nestGtagLoaded = true
-          window.dataLayer = window.dataLayer || []
-          window.gtag = function gtag() {
+        const consentStorageKey = 'nest_cookie_consent'
+        const consentVersion = 1
+
+        window.dataLayer = window.dataLayer || []
+        window.gtag =
+          window.gtag ||
+          function gtag() {
             window.dataLayer.push(arguments)
           }
+
+        // Google Consent Mode v2: nothing is stored until the visitor agrees.
+        // The site shows no ads, so the ad types are never granted.
+        window.gtag('consent', 'default', {
+          ad_storage: 'denied',
+          ad_user_data: 'denied',
+          ad_personalization: 'denied',
+          analytics_storage: 'denied',
+        })
+
+        const loadAnalytics = () => {
+          if (window.__nestGtagLoaded) return
+          window.__nestGtagLoaded = true
           window.gtag('js', new Date())
           window.gtag('config', gtagId)
 
@@ -36,18 +61,50 @@
           document.head.appendChild(script)
         }
 
-        if ('requestIdleCallback' in window) {
-          window.requestIdleCallback(bootstrapGtag, { timeout: 3000 })
-        } else {
-          window.setTimeout(bootstrapGtag, 1500)
+        const removeAnalyticsCookies = () => {
+          const names = document.cookie
+            .split(';')
+            .map((item) => item.trim().split('=')[0])
+            .filter((name) => name === '_gid' || name === '_ga' || name.startsWith('_ga_'))
+          const hostParts = window.location.hostname.split('.')
+          const domains = ['']
+          for (let index = 0; index < hostParts.length - 1; index += 1) {
+            domains.push(`; domain=.${hostParts.slice(index).join('.')}`)
+          }
+          names.forEach((name) => {
+            domains.forEach((domain) => {
+              document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/${domain}`
+            })
+          })
+        }
+
+        window.__nestApplyConsent = (consent) => {
+          const state = (granted) => (granted ? 'granted' : 'denied')
+          window.gtag('consent', 'update', {
+            analytics_storage: state(consent.analytics),
+          })
+
+          if (consent.analytics) {
+            if ('requestIdleCallback' in window) {
+              window.requestIdleCallback(loadAnalytics, { timeout: 3000 })
+            } else {
+              window.setTimeout(loadAnalytics, 1500)
+            }
+          } else {
+            removeAnalyticsCookies()
+          }
+        }
+
+        try {
+          const saved = JSON.parse(window.localStorage.getItem(consentStorageKey) || 'null')
+          if (saved && saved.version === consentVersion) {
+            window.__nestApplyConsent({ analytics: saved.analytics === true })
+          }
+        } catch {
+          // No stored choice (or storage blocked): stay on the denied defaults.
         }
       })()
     </script>
-    <script
-      async
-      src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8168100361388093"
-      crossorigin="anonymous"
-    ></script>
     <style>
       #app-splash {
         position: fixed;
@@ -79,22 +136,26 @@
       }
     </style>
     <title>Nest Social</title>
-    <script type="module" crossorigin src="/assets/index-RY1XyZy5.js"></script>
+    <script type="module" crossorigin src="/assets/index-C0FJzNku.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-Dw2cE7zH.js">
     <link rel="modulepreload" crossorigin href="/assets/vendor-CPXRRGF7.js">
     <link rel="modulepreload" crossorigin href="/assets/vendor-router-Dt_QSQby.js">
-    <link rel="modulepreload" crossorigin href="/assets/vendor-query-DLEsM1b8.js">
-    <link rel="modulepreload" crossorigin href="/assets/app-i18n-BJgeLrTu.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-query-DVXPH_T3.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-i18n-PBWX3qVy.js">
     <link rel="modulepreload" crossorigin href="/assets/vendor-react-D9-pYYWz.js">
     <link rel="modulepreload" crossorigin href="/assets/vendor-seo-B9Xunqba.js">
-    <link rel="modulepreload" crossorigin href="/assets/vendor-i18n-CBHo6V_e.js">
     <link rel="modulepreload" crossorigin href="/assets/vendor-state-DXT6pM6Z.js">
-    <link rel="modulepreload" crossorigin href="/assets/vendor-realtime-DM9G0u_q.js">
-    <link rel="modulepreload" crossorigin href="/assets/apiClient-uOOGTueB.js">
-    <link rel="modulepreload" crossorigin href="/assets/AuthContext-CFNqUzC3.js">
-    <link rel="modulepreload" crossorigin href="/assets/media-2xBnWc1s.js">
+    <link rel="modulepreload" crossorigin href="/assets/app-i18n-de-VMA0ykif.js">
+    <link rel="modulepreload" crossorigin href="/assets/app-i18n-en-B42v-S9c.js">
+    <link rel="modulepreload" crossorigin href="/assets/app-i18n-es-DeclpKd8.js">
+    <link rel="modulepreload" crossorigin href="/assets/app-i18n-tr-CsWPxi5Q.js">
+    <link rel="modulepreload" crossorigin href="/assets/apiClient-Cg_5Ytqo.js">
+    <link rel="modulepreload" crossorigin href="/assets/constants-zOnAt6oN.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-realtime--6Tge0en.js">
+    <link rel="modulepreload" crossorigin href="/assets/AuthContext-DOLlwYwQ.js">
+    <link rel="modulepreload" crossorigin href="/assets/media-CGDIHFFv.js">
     <link rel="modulepreload" crossorigin href="/assets/social-F-2OIW75.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-CluXIRpe.css">
+    <link rel="stylesheet" crossorigin href="/assets/index-D3pMrOrx.css">
   </head>
   <body>
     <div id="root">

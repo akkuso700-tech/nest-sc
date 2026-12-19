@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { ANONYMOUS_AVATARS, updateAnonymousProfile, generateRandomAlias } from '../../services/anonymousService.js'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 
 export function AnonymousProfileModal({ isOpen, onClose, currentProfile, onProfileUpdated }) {
   const { t } = useTranslation()
@@ -32,23 +33,16 @@ export function AnonymousProfileModal({ isOpen, onClose, currentProfile, onProfi
     }
   }, [isOpen, currentProfile])
 
-  // Close on Escape key
-  useEffect(() => {
-    if (!isOpen) return
-    function handleKeyDown(e) {
-      if (e.key === 'Escape') {
-        if (genderPickerOpen) {
-          setGenderPickerOpen(false)
-        } else if (ageRangePickerOpen) {
-          setAgeRangePickerOpen(false)
-        } else {
-          onClose()
-        }
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, genderPickerOpen, ageRangePickerOpen, onClose])
+  // The pickers open on top of the profile dialog; Escape closes the top-most one.
+  const profileDialogRef = useAccessibleDialog({ open: isOpen, onClose })
+  const genderDialogRef = useAccessibleDialog({
+    open: isOpen && genderPickerOpen,
+    onClose: () => setGenderPickerOpen(false),
+  })
+  const ageRangeDialogRef = useAccessibleDialog({
+    open: isOpen && ageRangePickerOpen,
+    onClose: () => setAgeRangePickerOpen(false),
+  })
 
   const GENDER_OPTIONS = [
     {
@@ -154,6 +148,7 @@ export function AnonymousProfileModal({ isOpen, onClose, currentProfile, onProfi
     >
       <div
         className="relative w-full max-w-lg overflow-hidden rounded-md border border-border bg-card p-6 sm:p-7 text-text shadow-2xl my-auto animate-in fade-in zoom-in-95 duration-150"
+        ref={profileDialogRef}
         role="dialog"
         aria-modal="true"
       >
@@ -337,6 +332,7 @@ export function AnonymousProfileModal({ isOpen, onClose, currentProfile, onProfi
         >
           <div
             className="relative w-full max-w-sm overflow-hidden rounded-md border border-border bg-card p-5 sm:p-6 text-text shadow-2xl animate-in zoom-in-95 duration-150"
+            ref={genderDialogRef}
             role="dialog"
             aria-modal="true"
           >
@@ -423,6 +419,7 @@ export function AnonymousProfileModal({ isOpen, onClose, currentProfile, onProfi
         >
           <div
             className="relative w-full max-w-sm overflow-hidden rounded-md border border-border bg-card p-5 sm:p-6 text-text shadow-2xl animate-in zoom-in-95 duration-150"
+            ref={ageRangeDialogRef}
             role="dialog"
             aria-modal="true"
           >

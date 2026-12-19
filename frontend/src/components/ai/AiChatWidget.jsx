@@ -1,30 +1,27 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { SparklesIcon } from '../../layouts/SocialLayoutIcons.jsx'
 import { streamAiChat } from '../../services/aiService.ts'
 
 const STORAGE_KEY = 'nest_ai_chat_messages'
 
-const SUGGESTIONS = [
-  'Nest Social nedir ve neler yapabilirim?',
-  'Bana dikkat çekici bir post fikri öner',
-  'Loop videosu nasıl paylaşabilirim?',
-  'Etkileşimimi artırmak için 3 ipucu ver',
-]
-
+// Assistant greetings are stored with an i18nKey (not their text) so they always
+// show in the current language, even when restored from sessionStorage.
 const INITIAL_MESSAGE = {
   id: 'welcome-msg',
   role: 'assistant',
-  content:
-    'Merhaba! Ben **Nest Social Yapay Zeka Asistanıyım**. ✨\n\nPlatform özellikleri, post fikirleri veya merak ettiğiniz herhangi bir konuda size yardımcı olmak için buradayım. Nasıl yardımcı olabilirim?',
+  content: '',
+  i18nKey: 'aiAssistant.welcome',
   timestamp: Date.now(),
 }
 
-function createChatEntry(prefix, role, content) {
+function createChatEntry(prefix, role, content, i18nKey = undefined) {
   const now = Date.now()
   return {
     id: `${prefix}-${now}`,
     role,
     content,
+    ...(i18nKey ? { i18nKey } : {}),
     timestamp: now,
   }
 }
@@ -88,7 +85,13 @@ function formatInline(str) {
     .replace(/`([^`]+)`/g, '<code class="px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-xs font-mono text-slate-800 dark:text-slate-200">$1</code>')
 }
 
-export default function AiChatWidget({ isOpen, onToggle, onClose }) {
+export default function AiChatWidget({ isOpen, onToggle, onClose, showLauncher = true }) {
+  const { t } = useTranslation()
+  const suggestions = t('aiAssistant.suggestions', { returnObjects: true })
+  const resolveContent = (message) => {
+    const key = message.i18nKey || (message.id === INITIAL_MESSAGE.id ? INITIAL_MESSAGE.i18nKey : null)
+    return key ? t(key) : message.content
+  }
   const [messages, setMessages] = useState(() => {
     try {
       const saved = sessionStorage.getItem(STORAGE_KEY)
@@ -142,11 +145,7 @@ export default function AiChatWidget({ isOpen, onToggle, onClose }) {
       handleStop()
     }
     const fresh = [
-      createChatEntry(
-        'welcome',
-        'assistant',
-        'Sohbet temizlendi! Size nasıl yardımcı olabilirim? ✨',
-      ),
+      createChatEntry('welcome', 'assistant', '', 'aiAssistant.cleared'),
     ]
     setMessages(fresh)
     setErrorNotice(null)
@@ -183,7 +182,7 @@ export default function AiChatWidget({ isOpen, onToggle, onClose }) {
       await streamAiChat({
         messages: nextMessages.map((m) => ({
           role: m.role,
-          content: m.content,
+          content: resolveContent(m),
         })),
         onDelta: (delta) => {
           setMessages((prev) =>
@@ -195,7 +194,7 @@ export default function AiChatWidget({ isOpen, onToggle, onClose }) {
           )
         },
         onError: (err) => {
-          setErrorNotice(err.message || 'Yanıt alınırken hata oluştu.')
+          setErrorNotice(err.message || t('aiAssistant.responseError'))
         },
         onDone: () => {
           setIsGenerating(false)
@@ -205,7 +204,7 @@ export default function AiChatWidget({ isOpen, onToggle, onClose }) {
       })
     } catch (err) {
       if (!abortController.signal.aborted) {
-        setErrorNotice(err.message || 'Bağlantı hatası oluştu.')
+        setErrorNotice(err.message || t('aiAssistant.connectionError'))
         setIsGenerating(false)
       }
     }
@@ -221,18 +220,18 @@ export default function AiChatWidget({ isOpen, onToggle, onClose }) {
   return (
     <>
       {/* Desktop Floating Action Button (when closed) */}
-      {!isOpen && (
+      {!isOpen && showLauncher && (
         <button
           type="button"
           onClick={onToggle}
           className="fixed bottom-6 right-6 z-[110] hidden md:flex items-center gap-2.5 rounded-full bg-gradient-to-r from-violet-600 via-purple-600 to-indigo-600 px-4 py-3 text-white shadow-xl shadow-purple-500/25 hover:shadow-purple-500/40 hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer group"
-          aria-label="Yapay Zeka Asistanını Aç"
+          aria-label={t('aiAssistant.openLabel')}
         >
           <span className="relative flex size-5 items-center justify-center">
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-purple-400 opacity-60"></span>
             <SparklesIcon className="size-5 text-white" />
           </span>
-          <span className="text-sm font-semibold tracking-tight">AI Asistan</span>
+          <span className="text-sm font-semibold tracking-tight">{t('aiAssistant.buttonLabel')}</span>
         </button>
       )}
 
@@ -252,7 +251,7 @@ export default function AiChatWidget({ isOpen, onToggle, onClose }) {
                 type="button"
                 onClick={onClose}
                 className="grid size-8 place-items-center rounded-lg text-muted hover:bg-secondary hover:text-text md:hidden cursor-pointer transition"
-                aria-label="Geri"
+                aria-label={t('aiAssistant.back')}
               >
                 <svg className="size-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
@@ -266,9 +265,9 @@ export default function AiChatWidget({ isOpen, onToggle, onClose }) {
               </div>
 
               <div className="min-w-0">
-                <h3 className="text-[13px] font-bold leading-tight text-text truncate">Nest AI Asistan</h3>
+                <h3 className="text-[13px] font-bold leading-tight text-text truncate">{t('aiAssistant.name')}</h3>
                 <p className="text-[10px] leading-tight text-muted truncate">
-                  {isGenerating ? 'Yazıyor...' : 'Çevrim içi • Akıllı Yardımcı'}
+                  {isGenerating ? t('aiAssistant.typing') : t('aiAssistant.status')}
                 </p>
               </div>
             </div>
@@ -280,8 +279,8 @@ export default function AiChatWidget({ isOpen, onToggle, onClose }) {
                   type="button"
                   onClick={handleClearChat}
                   className="grid size-8 place-items-center rounded-lg text-muted hover:bg-secondary hover:text-text cursor-pointer transition"
-                  title="Sohbeti Temizle"
-                  aria-label="Sohbeti Temizle"
+                  title={t('aiAssistant.clearChat')}
+                  aria-label={t('aiAssistant.clearChat')}
                 >
                   <svg className="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
@@ -293,8 +292,8 @@ export default function AiChatWidget({ isOpen, onToggle, onClose }) {
                 type="button"
                 onClick={onClose}
                 className="hidden md:grid size-8 place-items-center rounded-lg text-muted hover:bg-secondary hover:text-text cursor-pointer transition"
-                title="Kapat"
-                aria-label="Kapat"
+                title={t('aiAssistant.close')}
+                aria-label={t('aiAssistant.close')}
               >
                 <svg className="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -335,8 +334,8 @@ export default function AiChatWidget({ isOpen, onToggle, onClose }) {
                       </p>
                     ) : (
                       <div>
-                        {msg.content ? (
-                          renderFormattedMessage(msg.content)
+                        {resolveContent(msg) ? (
+                          renderFormattedMessage(resolveContent(msg))
                         ) : isGenerating ? (
                           <div className="flex items-center gap-1 py-1">
                             <span className="size-2 rounded-full bg-purple-500 animate-bounce" />
@@ -354,9 +353,9 @@ export default function AiChatWidget({ isOpen, onToggle, onClose }) {
             {/* Suggestions Chips (shown when few messages) */}
             {messages.length <= 1 && (
               <div className="pt-2 space-y-2">
-                <p className="text-xs font-semibold text-muted px-1">Önerilen Konular:</p>
+                <p className="text-xs font-semibold text-muted px-1">{t('aiAssistant.suggestedTopics')}</p>
                 <div className="flex flex-wrap gap-1.5">
-                  {SUGGESTIONS.map((suggestion, idx) => (
+                  {(Array.isArray(suggestions) ? suggestions : []).map((suggestion, idx) => (
                     <button
                       key={idx}
                       type="button"
@@ -394,7 +393,7 @@ export default function AiChatWidget({ isOpen, onToggle, onClose }) {
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Bir soru sorun veya konu yazın..."
+                placeholder={t('aiAssistant.inputPlaceholder')}
                 className="flex-1 rounded-xl border border-border bg-secondary/80 px-3.5 py-2.5 text-sm text-text placeholder:text-muted outline-none transition hover:border-border-strong focus:border-border-strong focus:bg-card shadow-xs"
                 disabled={isGenerating}
               />
@@ -404,7 +403,8 @@ export default function AiChatWidget({ isOpen, onToggle, onClose }) {
                   type="button"
                   onClick={handleStop}
                   className="grid size-10 place-items-center rounded-xl bg-secondary text-text hover:bg-rose-500/10 hover:text-rose-500 transition cursor-pointer"
-                  title="Durdur"
+                  title={t('aiAssistant.stop')}
+                  aria-label={t('aiAssistant.stop')}
                 >
                   <svg className="size-4" fill="currentColor" viewBox="0 0 24 24">
                     <rect x="6" y="6" width="12" height="12" rx="2" />
@@ -415,7 +415,7 @@ export default function AiChatWidget({ isOpen, onToggle, onClose }) {
                   type="submit"
                   disabled={!input.trim()}
                   className="grid size-10 place-items-center rounded-xl bg-primary text-inverse transition hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-md shadow-primary/20"
-                  aria-label="Gönder"
+                  aria-label={t('aiAssistant.send')}
                 >
                   <svg className="size-4.5 -rotate-45 ml-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />

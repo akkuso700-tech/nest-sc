@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BankIcon } from './MonetizationIcons.jsx'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 
 export function RequestPayoutModal({
   isOpen,
@@ -19,6 +20,7 @@ export function RequestPayoutModal({
   const [bankName, setBankName] = useState(defaultAccount?.bankName || '')
   const [taxOrIdNumber, setTaxOrIdNumber] = useState(defaultAccount?.taxOrIdNumber || '')
   const [error, setError] = useState('')
+  const dialogRef = useAccessibleDialog({ open: isOpen, onClose: isSubmitting ? undefined : onClose })
 
   useEffect(() => {
     if (defaultAccount?.fullName) setFullName(defaultAccount.fullName)
@@ -89,7 +91,13 @@ export function RequestPayoutModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-md rounded-md border border-border bg-card p-6 shadow-2xl space-y-5">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('creatorStudio.payoutModal.title', 'Banka Çekim Talebi')}
+        className="w-full max-w-md rounded-md border border-border bg-card p-6 shadow-2xl space-y-5"
+      >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="grid size-9 place-items-center rounded-md bg-primary/10 text-primary">

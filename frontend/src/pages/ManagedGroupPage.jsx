@@ -9,7 +9,17 @@ import PostComposer from '../features/posts/PostComposer.jsx'
 import CreateGroupModal from '../components/groups/CreateGroupModal.jsx'
 import GroupsSidebar from '../components/groups/GroupsSidebar.jsx'
 import ProfileImageCropModal from '../components/media/ProfileImageCropModal.jsx'
-import { getGroupsSidebarCache, removeGroupFromSidebarCache, setGroupsSidebarCache } from '../features/groups/sidebarCache.js'
+import { useQueryClient } from '@tanstack/react-query'
+import { cacheFieldSetter } from '../lib/groupCards.js'
+import { queryKeys } from '../lib/queryKeys'
+import {
+  groupQueryKeys,
+  useGroupMembersQuery,
+  useGroupModerationQueries,
+  useGroupPostsQuery,
+  useGroupQuery,
+  useGroupsSidebarQuery,
+} from '../hooks/queries/useGroupsQueries.js'
 import { buildShareTargets, copyTextToClipboard, isMobileShareSupported, shareWithNative } from '../utils/postShare.js'
 import { useAuth } from '../store/AuthContext.jsx'
 import {
@@ -18,12 +28,6 @@ import {
   createGroup,
   createGroupPost,
   deleteGroup,
-  getGroupBySlug,
-  getJoinRequests,
-  getGroupMembers,
-  getGroupPosts,
-  getGroupsSidebar,
-  getPendingGroupPosts,
   rejectJoinRequest,
   rejectPendingGroupPost,
   updateGroup,
@@ -32,10 +36,7 @@ import {
 } from '../services/groupsService.js'
 import { MOBILE_VIEWPORT_QUERY, useMediaQuery } from '../hooks/useMediaQuery.js'
 import { resolveMediaUrl } from '../utils/media.js'
-
-function mapGroupCard(group) {
-  return { id: group.id, slug: group.slug, name: group.name, members: `${group?.stats?.memberCount || 0} uye`, avatar: `${group.name || 'G'}`.slice(0, 2).toUpperCase(), coverImageUrl: group.coverImageUrl || '' }
-}
+import DialogPanel from '../components/ui/DialogPanel.jsx'
 
 function applyGroupToSidebarCards(items, nextGroup) {
   return (items || []).map((item) =>
@@ -51,6 +52,9 @@ function applyGroupToSidebarCards(items, nextGroup) {
   )
 }
 
+const NO_ITEMS = []
+const EMPTY_SIDEBAR = { managed: [], joined: [], suggested: [] }
+
 export default function ManagedGroupPage() {
   const { t } = useTranslation()
   const { lang = 'tr', groupSlug = '' } = useParams()
@@ -59,15 +63,6 @@ export default function ManagedGroupPage() {
   const [activeTab, setActiveTab] = useState('posts')
   const [memberSearch, setMemberSearch] = useState('')
   const [debouncedMemberSearch, setDebouncedMemberSearch] = useState('')
-  const [group, setGroup] = useState(null)
-  const [posts, setPosts] = useState([])
-  const [members, setMembers] = useState([])
-  const [pendingPosts, setPendingPosts] = useState([])
-  const [joinRequests, setJoinRequests] = useState([])
-  const [sidebarState, setSidebarState] = useState(() => {
-    const cache = getGroupsSidebarCache()
-    return { managed: cache.managed || [], joined: cache.joined || [] }
-  })
   const [isPublishing, setIsPublishing] = useState(false)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [groupAbout, setGroupAbout] = useState('')
@@ -87,7 +82,6 @@ export default function ManagedGroupPage() {
   const [isDeletingGroup, setIsDeletingGroup] = useState(false)
   const [deleteError, setDeleteError] = useState('')
   const [postApprovalNotice, setPostApprovalNotice] = useState('')
-  const [isPageLoading, setIsPageLoading] = useState(true)
   const [isShareMenuOpen, setIsShareMenuOpen] = useState(false)
   const [isShareProcessing, setIsShareProcessing] = useState(false)
   const [composerOpenKey, setComposerOpenKey] = useState(0)
@@ -98,58 +92,11 @@ export default function ManagedGroupPage() {
   const shareMenuRef = useRef(null)
 
   function syncGroupToSidebar(nextGroup) {
-    setSidebarState((current) => {
-      const nextState = {
-        managed: applyGroupToSidebarCards(current.managed, nextGroup),
-        joined: applyGroupToSidebarCards(current.joined, nextGroup),
-      }
-      setGroupsSidebarCache({ ...getGroupsSidebarCache(), ...nextState })
-      return nextState
-    })
+    setSidebarState((current) => ({
+      managed: applyGroupToSidebarCards(current.managed, nextGroup),
+      joined: applyGroupToSidebarCards(current.joined, nextGroup),
+    }))
   }
-
-  useEffect(() => {
-    if (status === 'loading') return undefined
-    if (!isAuthenticated) {
-      setIsPageLoading(false)
-      return undefined
-    }
-    let cancelled = false
-    ;(async () => {
-      setIsPageLoading(true)
-      const [groupPayload, sidebarPayload] = await Promise.all([
-        getGroupBySlug(groupSlug),
-        getGroupsSidebar({ limit: 30 }),
-      ])
-      if (cancelled) return
-      setGroup(groupPayload.group)
-      setGroupAbout(groupPayload.group?.about || '')
-      const nextSidebarState = {
-        managed: (sidebarPayload.managed || []).map(mapGroupCard),
-        joined: (sidebarPayload.joined || []).map(mapGroupCard),
-      }
-      setGroupsSidebarCache({ ...getGroupsSidebarCache(), ...nextSidebarState })
-      setSidebarState(nextSidebarState)
-      setIsPageLoading(false)
-    })().catch(() => {
-      if (!cancelled) setIsPageLoading(false)
-    })
-    return () => { cancelled = true }
-  }, [isAuthenticated, groupSlug, status])
-
-  useEffect(() => {
-    if (!group?.id) return
-    ;(async () => {
-      const [postsPayload, pendingPayload, joinRequestsPayload] = await Promise.all([
-        getGroupPosts(group.id, { limit: 20 }),
-        getPendingGroupPosts(group.id),
-        getJoinRequests(group.id),
-      ])
-      setPosts(postsPayload.posts || [])
-      setPendingPosts(pendingPayload.posts || [])
-      setJoinRequests(joinRequestsPayload.members || [])
-    })().catch(() => {})
-  }, [group?.id])
 
   useEffect(() => {
     const timeoutId = setTimeout(() => {
@@ -159,21 +106,56 @@ export default function ManagedGroupPage() {
     return () => clearTimeout(timeoutId)
   }, [memberSearch])
 
-  useEffect(() => {
-    if (!group?.id) return
-    ;(async () => {
-      const membersPayload = await getGroupMembers(group.id, {
-        q: debouncedMemberSearch,
-        limit: 100,
-      })
-      setMembers(membersPayload.members || [])
-    })().catch(() => {})
-  }, [group?.id, debouncedMemberSearch])
+  // Group data comes from React Query, cached per group (and per member search): moving between
+  // groups or typing a new search cannot show another group's or an older search's answer.
+  const queryClient = useQueryClient()
+  const canLoad = status !== 'loading' && isAuthenticated
+  const sidebarQuery = useGroupsSidebarQuery({ enabled: canLoad })
+  const groupQuery = useGroupQuery(groupSlug, { enabled: canLoad })
+  const group = canLoad ? groupQuery.data?.group ?? null : null
+  const groupId = group?.id || ''
+  const postsQuery = useGroupPostsQuery(groupId)
+  const membersQuery = useGroupMembersQuery(groupId, debouncedMemberSearch)
+  const posts = postsQuery.data?.posts || NO_ITEMS
+  const members = membersQuery.data?.members || NO_ITEMS
+  const sidebarState = sidebarQuery.data || EMPTY_SIDEBAR
+  const isPageLoading = status === 'loading' || (canLoad && groupQuery.isPending)
+  const setGroup = cacheFieldSetter(queryClient, groupQueryKeys.detail(groupSlug), 'group', null)
+  const setPosts = cacheFieldSetter(queryClient, groupQueryKeys.posts(groupId), 'posts', NO_ITEMS)
+  const setMembers = cacheFieldSetter(queryClient, groupQueryKeys.members(groupId, debouncedMemberSearch), 'members', NO_ITEMS)
+  const setSidebarState = (next) =>
+    queryClient.setQueryData(groupQueryKeys.sidebar(), (current) => {
+      const base = current || EMPTY_SIDEBAR
+      return { ...base, ...(typeof next === 'function' ? next(base) : next) }
+    })
+  // After a role or membership change, every member list of this group is fetched again.
+  const invalidateGroupMembers = () =>
+    queryClient.invalidateQueries({ queryKey: queryKeys.groups.members(groupId).slice(0, 3) })
+  const moderation = useGroupModerationQueries(groupId)
+  const pendingPosts = moderation.pendingPosts.data?.posts || NO_ITEMS
+  const joinRequests = moderation.joinRequests.data?.members || NO_ITEMS
+  const setPendingPosts = cacheFieldSetter(queryClient, groupQueryKeys.pendingPosts(groupId), 'posts', NO_ITEMS)
+  const setJoinRequests = cacheFieldSetter(queryClient, groupQueryKeys.joinRequests(groupId), 'members', NO_ITEMS)
 
+  // The "about" editor starts from the group's saved text.
+  const savedAbout = group?.about || ''
+  useEffect(() => {
+    setGroupAbout(savedAbout)
+  }, [groupId, savedAbout])
+
+  // Keep the sidebar card (name, cover, member count) in step with the group shown here.
   useEffect(() => {
     if (!group?.id) return
-    syncGroupToSidebar(group)
-  }, [group])
+    queryClient.setQueryData(groupQueryKeys.sidebar(), (current) =>
+      current
+        ? {
+            ...current,
+            managed: applyGroupToSidebarCards(current.managed, group),
+            joined: applyGroupToSidebarCards(current.joined, group),
+          }
+        : current,
+    )
+  }, [group, queryClient])
 
   const managerList = useMemo(() => members.filter((member) => ['owner', 'admin'].includes(member.role)), [members])
   const moderatorList = useMemo(() => members.filter((member) => member.role === 'moderator'), [members])
@@ -450,7 +432,7 @@ export default function ManagedGroupPage() {
                           <p className="truncate text-sm text-text">{`${member.firstName} ${member.lastName}`.trim()}</p>
                         </button>
                         <div className="flex items-center gap-2">
-                          <button type="button" onClick={async () => { await approveJoinRequest(group.id, member.userId); setJoinRequests((current) => current.filter((item) => item.userId !== member.userId)); const membersPayload = await getGroupMembers(group.id, { q: memberSearch, limit: 100 }); setMembers(membersPayload.members || []); setGroup((current) => current ? ({ ...current, stats: { ...(current.stats || {}), memberCount: (current?.stats?.memberCount || 0) + 1 } }) : current) }} className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white">Onayla</button>
+                          <button type="button" onClick={async () => { await approveJoinRequest(group.id, member.userId); setJoinRequests((current) => current.filter((item) => item.userId !== member.userId)); await invalidateGroupMembers(); setGroup((current) => current ? ({ ...current, stats: { ...(current.stats || {}), memberCount: (current?.stats?.memberCount || 0) + 1 } }) : current) }} className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white">Onayla</button>
                           <button type="button" onClick={async () => { await rejectJoinRequest(group.id, member.userId); setJoinRequests((current) => current.filter((item) => item.userId !== member.userId)) }} className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold text-text">Reddet</button>
                         </div>
                       </div>
@@ -486,7 +468,7 @@ export default function ManagedGroupPage() {
                           <p className="px-3 py-2 text-sm text-text">{post.text}</p>
                         </button>
                         <div className="mt-3 flex items-center gap-2">
-                          <button type="button" onClick={async () => { const postId = post._id || post.id; await approvePendingGroupPost(group.id, postId); setPendingPosts((current) => current.filter((item) => (item._id || item.id) !== postId)); const postsPayload = await getGroupPosts(group.id, { limit: 20 }); setPosts(postsPayload.posts || []) }} className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-inverse">Onayla</button>
+                          <button type="button" onClick={async () => { const postId = post._id || post.id; await approvePendingGroupPost(group.id, postId); setPendingPosts((current) => current.filter((item) => (item._id || item.id) !== postId)); await queryClient.invalidateQueries({ queryKey: groupQueryKeys.posts(group.id) }) }} className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-inverse">Onayla</button>
                           <button type="button" onClick={async () => { const postId = post._id || post.id; await rejectPendingGroupPost(group.id, postId); setPendingPosts((current) => current.filter((item) => (item._id || item.id) !== postId)) }} className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold text-text">Reddet</button>
                         </div>
                       </div>
@@ -501,12 +483,12 @@ export default function ManagedGroupPage() {
 
       {isEditModalOpen ? (
         <div className="fixed inset-0 z-[90] bg-black/55 p-4 backdrop-blur-sm">
-          <div className="mx-auto mt-8 w-full max-w-2xl rounded-[24px] border border-border bg-card p-5 shadow-2xl">
+          <DialogPanel onClose={() => (isManagerMenuOpen ? setIsManagerMenuOpen(false) : setIsEditModalOpen(false))} aria-label="Grubu Duzenle" className="mx-auto mt-8 w-full max-w-2xl rounded-[24px] border border-border bg-card p-5 shadow-2xl">
             <div className="flex items-center justify-between gap-3"><h2 className="text-lg font-semibold text-text">Grubu Duzenle</h2><button type="button" onClick={() => setIsEditModalOpen(false)} className="rounded-lg border border-border px-3 py-1.5 text-sm text-text hover:bg-secondary">Kapat</button></div>
             <div className="mt-4 space-y-4">
               <section><p className="text-sm font-semibold text-text">Hakkinda</p><textarea value={groupAbout} onChange={(event) => setGroupAbout(event.target.value)} rows={4} className="mt-2 w-full rounded-lg border border-border bg-secondary px-3 py-2 text-sm text-text outline-none" /></section>
-              <section><p className="text-sm font-semibold text-text">Gonderi Onayi</p><label className="mt-2 inline-flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-secondary px-3 py-2"><input type="checkbox" checked={Boolean(group.postApprovalRequired)} onChange={(event) => setGroup((current) => ({ ...current, postApprovalRequired: event.target.checked }))} className="size-4 accent-[rgb(var(--color-primary))]" /><span className="text-sm text-text">Gonderi onayi gereksin</span></label></section>
-              <section><p className="text-sm font-semibold text-text">Katilim Istegi Onayi</p><label className="mt-2 inline-flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-secondary px-3 py-2"><input type="checkbox" checked={Boolean(group.joinApprovalRequired)} onChange={(event) => setGroup((current) => ({ ...current, joinApprovalRequired: event.target.checked }))} className="size-4 accent-[rgb(var(--color-primary))]" /><span className="text-sm text-text">Gruba katilim icin yonetici onayi gereksin</span></label></section>
+              <section><p className="text-sm font-semibold text-text">Gonderi Onayi</p><label className="mt-2 inline-flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-secondary px-3 py-2"><input type="checkbox" checked={Boolean(group.postApprovalRequired)} onChange={(event) => setGroup((current) => ({ ...current, postApprovalRequired: event.target.checked }))} className="size-4 accent-[rgb(var(--rgb-primary))]" /><span className="text-sm text-text">Gonderi onayi gereksin</span></label></section>
+              <section><p className="text-sm font-semibold text-text">Katilim Istegi Onayi</p><label className="mt-2 inline-flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-secondary px-3 py-2"><input type="checkbox" checked={Boolean(group.joinApprovalRequired)} onChange={(event) => setGroup((current) => ({ ...current, joinApprovalRequired: event.target.checked }))} className="size-4 accent-[rgb(var(--rgb-primary))]" /><span className="text-sm text-text">Gruba katilim icin yonetici onayi gereksin</span></label></section>
               <section>
                 <p className="text-sm font-semibold text-text">Yonetici Ekle</p>
                 <div className="mt-2 flex gap-2">
@@ -571,13 +553,13 @@ export default function ManagedGroupPage() {
                       </div>
                     ) : null}
                   </div>
-                  <button type="button" onClick={async () => { if (!selectedManagerUserId) return; await updateGroupMemberRole(group.id, selectedManagerUserId, { role: 'admin' }); const payload = await getGroupMembers(group.id, { q: memberSearch, limit: 100 }); setMembers(payload.members || []); setSelectedManagerUserId(''); setManagerSearch('') }} className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-inverse">Ekle</button>
+                  <button type="button" onClick={async () => { if (!selectedManagerUserId) return; await updateGroupMemberRole(group.id, selectedManagerUserId, { role: 'admin' }); await invalidateGroupMembers(); setSelectedManagerUserId(''); setManagerSearch('') }} className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-inverse">Ekle</button>
                 </div>
                 <div className="mt-2 space-y-2">
                   {managerList.filter((member) => member.role !== 'owner').map((member) => (
                     <div key={`manager-${member.userId}`} className="flex items-center justify-between rounded-lg bg-secondary px-3 py-2">
                       <p className="text-sm text-text">{`${member.firstName} ${member.lastName}`.trim()}</p>
-                      <button type="button" onClick={async () => { await updateGroupMemberRole(group.id, member.userId, { role: 'member' }); const payload = await getGroupMembers(group.id, { q: memberSearch, limit: 100 }); setMembers(payload.members || []) }} className="text-xs font-semibold text-rose-600">Yetkiyi Kaldir</button>
+                      <button type="button" onClick={async () => { await updateGroupMemberRole(group.id, member.userId, { role: 'member' }); await invalidateGroupMembers() }} className="text-xs font-semibold text-rose-600">Yetkiyi Kaldir</button>
                     </div>
                   ))}
                 </div>
@@ -646,26 +628,26 @@ export default function ManagedGroupPage() {
                       </div>
                     ) : null}
                   </div>
-                  <button type="button" onClick={async () => { if (!selectedModeratorUserId) return; await updateGroupMemberRole(group.id, selectedModeratorUserId, { role: 'moderator' }); const payload = await getGroupMembers(group.id, { q: memberSearch, limit: 100 }); setMembers(payload.members || []); setSelectedModeratorUserId(''); setModeratorSearch('') }} className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-inverse">Ekle</button>
+                  <button type="button" onClick={async () => { if (!selectedModeratorUserId) return; await updateGroupMemberRole(group.id, selectedModeratorUserId, { role: 'moderator' }); await invalidateGroupMembers(); setSelectedModeratorUserId(''); setModeratorSearch('') }} className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-inverse">Ekle</button>
                 </div>
                 <div className="mt-2 space-y-2">
                   {moderatorList.map((member) => (
                     <div key={`moderator-${member.userId}`} className="flex items-center justify-between rounded-lg bg-secondary px-3 py-2">
                       <p className="text-sm text-text">{`${member.firstName} ${member.lastName}`.trim()}</p>
-                      <button type="button" onClick={async () => { await updateGroupMemberRole(group.id, member.userId, { role: 'member' }); const payload = await getGroupMembers(group.id, { q: memberSearch, limit: 100 }); setMembers(payload.members || []) }} className="text-xs font-semibold text-rose-600">Yetkiyi Kaldir</button>
+                      <button type="button" onClick={async () => { await updateGroupMemberRole(group.id, member.userId, { role: 'member' }); await invalidateGroupMembers() }} className="text-xs font-semibold text-rose-600">Yetkiyi Kaldir</button>
                     </div>
                   ))}
                 </div>
               </section>
               <div className="flex gap-2 border-t border-border pt-3"><button type="button" onClick={async () => { const payload = await updateGroup(group.id, { about: groupAbout, postApprovalRequired: Boolean(group.postApprovalRequired), joinApprovalRequired: Boolean(group.joinApprovalRequired) }); setGroup(payload.group); syncGroupToSidebar(payload.group); setIsEditModalOpen(false) }} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white">Kaydet</button><button type="button" onClick={() => setIsDeleteConfirmOpen(true)} className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white">Grubu Sil</button></div>
             </div>
-          </div>
+          </DialogPanel>
         </div>
       ) : null}
 
       {isDeleteConfirmOpen ? (
         <div className="fixed inset-0 z-[95] bg-black/55 p-4 backdrop-blur-sm">
-          <div className="mx-auto mt-20 w-full max-w-md rounded-[24px] border border-border bg-card p-5 shadow-2xl">
+          <DialogPanel role="alertdialog" onClose={isDeletingGroup ? undefined : () => setIsDeleteConfirmOpen(false)} aria-label="Grup Silme Onayi" className="mx-auto mt-20 w-full max-w-md rounded-[24px] border border-border bg-card p-5 shadow-2xl">
             <h3 className="text-lg font-semibold text-text">Grup Silme Onayi</h3>
             <p className="mt-3 text-sm leading-6 text-muted">
               Grubunuz tamamen silinecektir. Bu islem geri alinamaz.
@@ -687,8 +669,13 @@ export default function ManagedGroupPage() {
                   setIsDeletingGroup(true)
                   try {
                     await deleteGroup(group.id)
-                    const nextCache = removeGroupFromSidebarCache(group.id)
-                    setSidebarState({ managed: nextCache.managed, joined: nextCache.joined })
+                    const withoutGroup = (items) => (items || []).filter((item) => item?.id !== group.id)
+                    setSidebarState((current) => ({
+                      managed: withoutGroup(current.managed),
+                      joined: withoutGroup(current.joined),
+                      suggested: withoutGroup(current.suggested),
+                    }))
+                    queryClient.removeQueries({ queryKey: groupQueryKeys.detail(groupSlug) })
                     navigate(`/${lang}/groups`)
                   } catch (error) {
                     setDeleteError(error?.message || 'Grup silinirken bir hata olustu.')
@@ -703,19 +690,19 @@ export default function ManagedGroupPage() {
               </button>
             </div>
             {deleteError ? <p className="mt-3 text-sm text-rose-600">{deleteError}</p> : null}
-          </div>
+          </DialogPanel>
         </div>
       ) : null}
 
       {postApprovalNotice ? (
         <div className="fixed inset-0 z-[96] bg-black/45 p-4 backdrop-blur-sm">
-          <div className="mx-auto mt-24 w-full max-w-md rounded-[20px] border border-border bg-card p-5 shadow-2xl">
+          <DialogPanel onClose={() => setPostApprovalNotice('')} aria-label="Bilgilendirme" className="mx-auto mt-24 w-full max-w-md rounded-[20px] border border-border bg-card p-5 shadow-2xl">
             <h3 className="text-base font-semibold text-text">Bilgilendirme</h3>
             <p className="mt-2 text-sm text-muted">{postApprovalNotice}</p>
             <div className="mt-4 flex justify-end">
               <button type="button" onClick={() => setPostApprovalNotice('')} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-inverse">Tamam</button>
             </div>
-          </div>
+          </DialogPanel>
         </div>
       ) : null}
 
@@ -729,7 +716,7 @@ export default function ManagedGroupPage() {
 
       {isCoverDeleteConfirmOpen ? (
         <div className="fixed inset-0 z-[101] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-2xl">
+          <DialogPanel role="alertdialog" onClose={isCoverUploading ? undefined : () => setIsCoverDeleteConfirmOpen(false)} aria-label="Kapak fotografi silinsin mi?" className="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-2xl">
             <h3 className="text-base font-semibold text-text">Kapak fotografi silinsin mi?</h3>
             <p className="mt-2 text-sm text-muted">Kapak fotografi kaldirilacak ve varsayilan arka plan gosterilecek.</p>
             <div className="mt-5 flex items-center justify-end gap-2">
@@ -750,7 +737,7 @@ export default function ManagedGroupPage() {
                 Sil
               </button>
             </div>
-          </div>
+          </DialogPanel>
         </div>
       ) : null}
 

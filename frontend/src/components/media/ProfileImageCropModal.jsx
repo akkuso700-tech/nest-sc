@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 
 function clamp(value, min, max) {
   return Math.min(Math.max(value, min), max)
@@ -56,6 +57,8 @@ function ProfileImageCropModal({ open, file, target, onClose, onConfirm }) {
       setSourceUrl('')
     }
   }, [file, open])
+
+  const dialogRef = useAccessibleDialog({ open: Boolean(open && file), onClose })
 
   if (!open || !file) {
     return null
@@ -169,6 +172,10 @@ function ProfileImageCropModal({ open, file, target, onClose, onConfirm }) {
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={target === 'avatar' ? 'Profil Fotografini Kirp' : 'Kapak Fotografini Kirp'}
         className="w-full max-w-4xl rounded-[32px] border border-zinc-200 bg-white p-5 shadow-2xl dark:border-zinc-800 dark:bg-zinc-950"
         onClick={(event) => event.stopPropagation()}
       >

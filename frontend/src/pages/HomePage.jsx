@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import SocialLayout from '../layouts/SocialLayout.jsx'
 import Seo from '../components/seo/Seo.jsx'
 import ActionToast from '../components/feedback/ActionToast.jsx'
@@ -9,8 +10,9 @@ import VerifiedBadge from '../components/common/VerifiedBadge.jsx'
 import PostCard from '../features/posts/PostCard.jsx'
 import StoryRail from '../features/stories/StoryRail.jsx'
 import { useAuth } from '../store/AuthContext.jsx'
-import { createPost, getFeed, getTrendingTopics } from '../services/postsService.js'
-import { createStory, getStoryRails, registerStoryView } from '../services/storiesService.js'
+import { createPost, getFeed } from '../services/postsService.js'
+import { createStory, registerStoryView } from '../services/storiesService.js'
+import { storyRailsUpdater, useStoryRailsQuery } from '../hooks/queries/useStoryRails.js'
 import {
   getDiscoverySuggestions,
   toggleFollowByUsername,
@@ -20,8 +22,11 @@ import { connectSocketClient, disconnectSocketClient } from '../services/socketC
 import { getFullName } from '../utils/social.js'
 import { buildTagLabelFromSlug, buildTagSlug } from '../utils/hashtag.js'
 import { MOBILE_VIEWPORT_QUERY, useMediaQuery } from '../hooks/useMediaQuery.js'
+import { useAccessibleDialog } from '../hooks/useAccessibleDialog.js'
+import { useTrendingTopicsQuery } from '../hooks/queries/usePostsQuery.ts'
+import { queryKeys } from '../lib/queryKeys.ts'
+import { flattenHomeFeedPages, nextHomeFeedPage, removePostFromPages, updateHomeFeedPages } from '../lib/homeFeed.js'
 
-import GoogleAd from '../components/ads/GoogleAd.jsx'
 
 const PostComposer = lazy(() => import('../features/posts/PostComposer.jsx'))
 const StoryViewerModal = lazy(() => import('../features/stories/StoryViewerModal.jsx'))
@@ -456,27 +461,7 @@ function SuggestionsModal({
   mutualCountLabel,
   emptyLabel,
 }) {
-  useEffect(() => {
-    if (!open) {
-      return undefined
-    }
-
-    const previousOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-
-    function handleKeyDown(event) {
-      if (event.key === 'Escape') {
-        onClose()
-      }
-    }
-
-    window.addEventListener('keydown', handleKeyDown)
-
-    return () => {
-      document.body.style.overflow = previousOverflow
-      window.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [onClose, open])
+  const dialogRef = useAccessibleDialog({ open, onClose })
 
   if (!open) {
     return null
@@ -489,6 +474,7 @@ function SuggestionsModal({
       onMouseDown={onClose}
     >
       <section
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="all-suggestions-title"
@@ -538,14 +524,16 @@ function SuggestionsModal({
 function FeedTabBar({ tabs, activeTab, onChange }) {
   return (
     <div className="content-area mb-5">
-      <div className="flex items-center gap-2 overflow-x-auto p-1 justify-center">
+      <div role="tablist" className="flex items-center gap-2 overflow-x-auto p-1 justify-center">
         {tabs.map((tab) => {
           const isActive = activeTab === tab.key
 
           return (
-            <p
+            <button
               key={tab.key}
               type="button"
+              role="tab"
+              aria-selected={isActive}
               onClick={() => onChange(tab.key)}
               className={`relative rounded-[20px] cursor-pointer px-4 py-2 text-sm font-medium transition ${
                 isActive
@@ -561,7 +549,7 @@ function FeedTabBar({ tabs, activeTab, onChange }) {
                     : 'bg-transparent'
                 }`}
               />
-            </p>
+            </button>
           )
         })}
       </div>
@@ -641,11 +629,11 @@ function resolveSiteUrl() {
   return ''
 }
 
-const clientHomeFeedCache = new Map()
-const clientTrendsCache = { items: null, timestamp: 0 }
-const clientStoriesCache = { rails: null, timestamp: 0 }
-const clientSuggestionsCache = new Map()
-const SECONDARY_CACHE_TTL_MS = 60 * 1000
+const homeFeedKey = (view, topic, viewerId) =>
+  queryKeys.posts.feed({ scope: 'home', view, topic: topic || '', viewer: viewerId || '' })
+const homeSuggestionsKey = (mode) => queryKeys.users.discovery({ scope: 'home', mode, limit: 12 })
+const SECONDARY_STALE_MS = 60 * 1000
+const EMPTY_LIST = []
 
 function HomePage() {
   const { lang = 'tr', tagSlug = '' } = useParams()
@@ -658,42 +646,103 @@ function HomePage() {
   const selectedTopic = selectedTagFromPath || searchParams.get('topic') || ''
   const isTagPage = Boolean(selectedTagFromPath)
   const [activeFeedTab, setActiveFeedTab] = useState('explore')
-  const [feedState, setFeedState] = useState(() => {
-    const cacheKey = `explore:${selectedTopic || ''}`
-    const cached = clientHomeFeedCache.get(cacheKey)
-    return {
-      posts: cached?.posts || [],
-      isLoading: !cached?.posts?.length,
-      error: '',
-      loadMoreError: '',
-      hasMore: Boolean(cached?.hasMore),
-      nextCursor: cached?.nextCursor || null,
-      nextOffset: cached?.nextOffset || null,
-    }
+  const queryClient = useQueryClient()
+  const isHomeFeedEnabled = status !== 'loading' && (isAuthenticated || activeFeedTab === 'explore')
+  const viewerId = user?.id || user?._id || ''
+  const feedQueryKey = useMemo(
+    () => homeFeedKey(activeFeedTab, selectedTopic, viewerId),
+    [activeFeedTab, selectedTopic, viewerId],
+  )
+  const feedQuery = useInfiniteQuery({
+    queryKey: feedQueryKey,
+    enabled: isHomeFeedEnabled,
+    initialPageParam: null,
+    staleTime: 30 * 1000,
+    getNextPageParam: nextHomeFeedPage,
+    queryFn: async ({ pageParam }) => {
+      const topic = selectedTopic || undefined
+      if (pageParam) {
+        return getFeed({ limit: FEED_LIMIT, ...pageParam, view: activeFeedTab, topic })
+      }
+      if (activeFeedTab === 'explore' && !selectedTopic) {
+        const [feedPayload, loopPayload] = await Promise.all([
+          getFeed({ limit: FEED_LIMIT, view: activeFeedTab }),
+          getFeed({ limit: HOME_LOOP_PREVIEW_LIMIT, view: 'loop' }).catch(() => ({ posts: [] })),
+        ])
+        return {
+          ...feedPayload,
+          posts: mergeExplorePostsWithLoopPreviewPosts(feedPayload.posts || [], loopPayload.posts || []),
+        }
+      }
+      return getFeed({ limit: FEED_LIMIT, view: activeFeedTab, topic })
+    },
   })
+  const feedPages = feedQuery.data?.pages
+  const feedPosts = useMemo(() => filterOutStoryPosts(flattenHomeFeedPages(feedPages)), [feedPages])
+  const feedErrorMessage = feedQuery.error?.message || ''
+  const feedState = {
+    posts: feedPosts,
+    isLoading: feedQuery.isLoading || feedQuery.isFetchingNextPage,
+    error: feedQuery.isError && !feedPosts.length ? feedErrorMessage || 'Feed could not be loaded.' : '',
+    loadMoreError: feedQuery.isFetchNextPageError
+      ? feedErrorMessage || t('common.loadMoreFailed', { defaultValue: 'Daha fazla gönderi yüklenemedi.' })
+      : '',
+    hasMore: Boolean(feedQuery.hasNextPage),
+  }
+  const updateFeedPosts = useCallback(
+    (update) => queryClient.setQueryData(feedQueryKey, (current) => updateHomeFeedPages(current, update)),
+    [feedQueryKey, queryClient],
+  )
   const [isPublishing, setIsPublishing] = useState(false)
-  const [trendsState, setTrendsState] = useState({
-    items: [],
-    isLoading: true,
-    error: '',
+  const trendsQuery = useTrendingTopicsQuery({ limit: 10 })
+  const trendItems = trendsQuery.data?.topics || EMPTY_LIST
+  const trendsState = {
+    items: trendItems,
+    isLoading: trendsQuery.isLoading,
+    error: trendsQuery.isError && !trendItems.length ? trendsQuery.error?.message || t('home.trendsLoadFailed') : '',
+  }
+  const [suggestionsMode, setSuggestionsMode] = useState('for-you')
+  // What the location prompt decided, shown over what the last response said.
+  const [suggestionsNotice, setSuggestionsNotice] = useState({ note: '', locationEnabled: null })
+  const suggestionsKey = useMemo(() => homeSuggestionsKey(suggestionsMode), [suggestionsMode])
+  const suggestionsQuery = useQuery({
+    queryKey: suggestionsKey,
+    queryFn: async () => {
+      const payload = await getDiscoverySuggestions({ mode: suggestionsMode, limit: 12 })
+      return { items: payload.items || [], locationEnabled: Boolean(payload.meta?.locationEnabled) }
+    },
+    staleTime: SECONDARY_STALE_MS,
+    placeholderData: (previous) => previous,
   })
-  const [suggestionsState, setSuggestionsState] = useState({
-    items: [],
-    isLoading: true,
-    error: '',
-    mode: 'for-you',
-    locationEnabled: false,
-    note: '',
-  })
+  const rawSuggestionItems = suggestionsQuery.data?.items || EMPTY_LIST
+  const suggestionsState = {
+    items: rawSuggestionItems,
+    isLoading: suggestionsQuery.isLoading,
+    error: suggestionsQuery.isError && !rawSuggestionItems.length
+      ? suggestionsQuery.error?.message || t('home.suggestionsLoadFailed')
+      : '',
+    mode: suggestionsMode,
+    locationEnabled: suggestionsNotice.locationEnabled ?? Boolean(suggestionsQuery.data?.locationEnabled),
+    note:
+      suggestionsNotice.note ||
+      (suggestionsMode === 'nearby' && suggestionsQuery.isSuccess && !suggestionsQuery.isPlaceholderData && !rawSuggestionItems.length
+        ? t('home.suggestionsNearbyEmpty')
+        : ''),
+  }
   const [pendingFollowUsername, setPendingFollowUsername] = useState('')
   const [isRequestingNearby, setIsRequestingNearby] = useState(false)
   const [isSuggestionsModalOpen, setIsSuggestionsModalOpen] = useState(false)
   const [toast, setToast] = useState({ message: '', tone: 'success' })
-  const [storyState, setStoryState] = useState({
-    rails: [],
-    isLoading: true,
-    error: '',
-  })
+  const storyQuery = useStoryRailsQuery()
+  const storyRails = storyQuery.data?.rails || EMPTY_LIST
+  const storyState = {
+    rails: storyRails,
+    isLoading: storyQuery.isLoading,
+    error: storyQuery.isError && !storyRails.length
+      ? storyQuery.error?.message || t('home.storiesLoadFailed', { defaultValue: 'Hikayeler yuklenemedi.' })
+      : '',
+  }
+  const updateStoryState = useMemo(() => storyRailsUpdater(queryClient), [queryClient])
   const [activeStoryRail, setActiveStoryRail] = useState(null)
   const loadMoreSentinelRef = useRef(null)
   const isLoadingMoreRef = useRef(false)
@@ -791,225 +840,6 @@ function HomePage() {
   }, [storyState.rails])
 
   useEffect(() => {
-    let cancelled = false
-
-    async function loadStories() {
-      const now = Date.now()
-      if (clientStoriesCache.rails && (now - clientStoriesCache.timestamp < SECONDARY_CACHE_TTL_MS)) {
-        setStoryState({
-          rails: clientStoriesCache.rails,
-          isLoading: false,
-          error: '',
-        })
-        return
-      }
-
-      setStoryState((prev) => ({
-        ...prev,
-        isLoading: !prev.rails.length,
-        error: '',
-      }))
-
-      try {
-        const payload = await getStoryRails({ limit: 30 })
-
-        if (cancelled) {
-          return
-        }
-
-        clientStoriesCache.rails = payload.rails || []
-        clientStoriesCache.timestamp = Date.now()
-
-        setStoryState({
-          rails: payload.rails || [],
-          isLoading: false,
-          error: '',
-        })
-      } catch (error) {
-        if (cancelled) {
-          return
-        }
-
-        setStoryState((prev) => ({
-          rails: prev.rails,
-          isLoading: false,
-          error: prev.rails.length ? '' : error.message || t('home.storiesLoadFailed', { defaultValue: 'Hikayeler yuklenemedi.' }),
-        }))
-      }
-    }
-
-    loadStories()
-
-    return () => {
-      cancelled = true
-    }
-  }, [t])
-
-  useEffect(() => {
-    if (status === 'loading') {
-      return undefined
-    }
-
-    let cancelled = false
-
-    async function loadFeed() {
-      if (!isAuthenticated && activeFeedTab !== 'explore') {
-        setFeedState({
-          posts: [],
-          isLoading: false,
-          error: '',
-          hasMore: false,
-          nextCursor: null,
-          nextOffset: null,
-        })
-        return
-      }
-
-      const cacheKey = `${activeFeedTab}:${selectedTopic || ''}`
-      const cached = clientHomeFeedCache.get(cacheKey)
-      if (cached?.posts?.length) {
-        setFeedState((prev) => ({
-          ...prev,
-          posts: cached.posts,
-          isLoading: false,
-          hasMore: Boolean(cached.hasMore),
-          nextCursor: cached.nextCursor || null,
-          nextOffset: cached.nextOffset || null,
-        }))
-      } else {
-        setFeedState({
-          posts: [],
-          isLoading: true,
-          error: '',
-          hasMore: false,
-          nextCursor: null,
-          nextOffset: null,
-        })
-      }
-
-      try {
-        const shouldInjectLoopPreview = activeFeedTab === 'explore' && !selectedTopic
-        let payload
-
-        if (shouldInjectLoopPreview) {
-          const [feedPayload, loopPayload] = await Promise.all([
-            getFeed({
-              limit: FEED_LIMIT,
-              view: activeFeedTab,
-            }),
-            getFeed({
-              limit: HOME_LOOP_PREVIEW_LIMIT,
-              view: 'loop',
-            }).catch(() => ({ posts: [] })),
-          ])
-
-          payload = {
-            ...feedPayload,
-            posts: mergeExplorePostsWithLoopPreviewPosts(
-              feedPayload.posts || [],
-              loopPayload.posts || [],
-            ),
-          }
-        } else {
-          payload = await getFeed({
-            limit: FEED_LIMIT,
-            view: activeFeedTab,
-            topic: selectedTopic || undefined,
-          })
-        }
-
-        if (cancelled) {
-          return
-        }
-
-        const nextState = {
-          posts: filterOutStoryPosts(payload.posts || []),
-          isLoading: false,
-          error: '',
-          loadMoreError: '',
-          hasMore: Boolean(payload?.pagination?.hasMore),
-          nextCursor: payload?.pagination?.nextCursor || null,
-          nextOffset: payload?.pagination?.nextOffset ?? null,
-        }
-
-        clientHomeFeedCache.set(cacheKey, nextState)
-        setFeedState(nextState)
-      } catch (error) {
-        if (cancelled) {
-          return
-        }
-
-        setFeedState((current) => ({
-          ...current,
-          isLoading: false,
-          error: current.posts.length ? '' : (error.message || 'Feed could not be loaded.'),
-        }))
-      }
-    }
-
-    loadFeed()
-
-    return () => {
-      cancelled = true
-    }
-  }, [activeFeedTab, isAuthenticated, selectedTopic, status])
-
-  useEffect(() => {
-    let cancelled = false
-
-    async function loadTrends() {
-      const now = Date.now()
-      if (clientTrendsCache.items && (now - clientTrendsCache.timestamp < SECONDARY_CACHE_TTL_MS)) {
-        setTrendsState({
-          items: clientTrendsCache.items,
-          isLoading: false,
-          error: '',
-        })
-        return
-      }
-
-      setTrendsState((prev) => ({
-        ...prev,
-        isLoading: !prev.items.length,
-        error: '',
-      }))
-
-      try {
-        const payload = await getTrendingTopics({ limit: 10 })
-
-        if (cancelled) {
-          return
-        }
-
-        clientTrendsCache.items = payload.topics || []
-        clientTrendsCache.timestamp = Date.now()
-
-        setTrendsState({
-          items: payload.topics || [],
-          isLoading: false,
-          error: '',
-        })
-      } catch (error) {
-        if (cancelled) {
-          return
-        }
-
-        setTrendsState((prev) => ({
-          items: prev.items,
-          isLoading: false,
-          error: prev.items.length ? '' : error.message || t('home.trendsLoadFailed'),
-        }))
-      }
-    }
-
-    loadTrends()
-
-    return () => {
-      cancelled = true
-    }
-  }, [t])
-
-  useEffect(() => {
     if (!toast.message) {
       return undefined
     }
@@ -1066,83 +896,6 @@ function HomePage() {
   }, [composeReturnTo, isMobileComposeOpen, navigate, searchParams, setSearchParams])
 
   useEffect(() => {
-    let cancelled = false
-
-    async function loadSuggestions() {
-      const cacheKey = suggestionsState.mode
-      const cached = clientSuggestionsCache.get(cacheKey)
-      const now = Date.now()
-      if (cached && (now - cached.timestamp < SECONDARY_CACHE_TTL_MS)) {
-        setSuggestionsState((currentState) => ({
-          ...currentState,
-          items: cached.items,
-          isLoading: false,
-          error: '',
-          locationEnabled: cached.locationEnabled,
-          note: cached.note,
-        }))
-        return
-      }
-
-      setSuggestionsState((currentState) => ({
-        ...currentState,
-        isLoading: !currentState.items.length,
-        error: '',
-      }))
-
-      try {
-        const payload = await getDiscoverySuggestions({
-          mode: suggestionsState.mode,
-          limit: 12,
-        })
-
-        if (cancelled) {
-          return
-        }
-
-        const nextNote =
-          suggestionsState.mode === 'nearby' && !(payload.items || []).length
-            ? t('home.suggestionsNearbyEmpty')
-            : ''
-        const locationEnabled = Boolean(payload.meta?.locationEnabled)
-
-        clientSuggestionsCache.set(cacheKey, {
-          items: payload.items || [],
-          locationEnabled,
-          note: nextNote,
-          timestamp: Date.now(),
-        })
-
-        setSuggestionsState((currentState) => ({
-          ...currentState,
-          items: payload.items || [],
-          isLoading: false,
-          error: '',
-          locationEnabled,
-          note: nextNote,
-        }))
-      } catch (error) {
-        if (cancelled) {
-          return
-        }
-
-        setSuggestionsState((currentState) => ({
-          ...currentState,
-          items: currentState.items,
-          isLoading: false,
-          error: currentState.items.length ? '' : error.message || t('home.suggestionsLoadFailed'),
-        }))
-      }
-    }
-
-    loadSuggestions()
-
-    return () => {
-      cancelled = true
-    }
-  }, [suggestionsState.mode, t])
-
-  useEffect(() => {
     if (!isAuthenticated) {
       return undefined
     }
@@ -1150,21 +903,7 @@ function HomePage() {
     const socket = connectSocketClient()
 
     function handleTrendsUpdate() {
-      getTrendingTopics({ limit: 10 })
-        .then((payload) => {
-          setTrendsState({
-            items: payload.topics || [],
-            isLoading: false,
-            error: '',
-          })
-        })
-        .catch((error) => {
-          setTrendsState((current) => ({
-            ...current,
-            isLoading: false,
-            error: current.items.length ? '' : error.message || t('home.trendsLoadFailed'),
-          }))
-        })
+      queryClient.invalidateQueries({ queryKey: queryKeys.posts.trends(10) })
     }
 
     socket.on('trends:update', handleTrendsUpdate)
@@ -1173,7 +912,7 @@ function HomePage() {
       socket.off('trends:update', handleTrendsUpdate)
       disconnectSocketClient()
     }
-  }, [isAuthenticated, t])
+  }, [isAuthenticated, queryClient])
 
   useEffect(() => {
     if (selectedTopic && activeFeedTab !== 'explore') {
@@ -1195,9 +934,6 @@ function HomePage() {
         items.push({ type: 'friends' })
       }
 
-      if ((index + 1) % 4 === 0) {
-        items.push({ type: 'ad', slotKey: `home-ad-${index}` })
-      }
     })
 
     return items
@@ -1221,7 +957,7 @@ function HomePage() {
       const isScheduled = Boolean(response?.meta?.scheduled)
 
       if (contentType === 'story' && response?.story) {
-        setStoryState((currentState) => {
+        updateStoryState((currentState) => {
           const existingRails = [...(currentState.rails || [])]
           const authorUsername = response.story?.author?.username
           const existingRailIndex = existingRails.findIndex(
@@ -1251,10 +987,7 @@ function HomePage() {
           }
         })
       } else if (!isScheduled && response?.post) {
-      setFeedState((currentState) => ({
-        ...currentState,
-        posts: filterOutStoryPosts([response.post, ...currentState.posts]),
-      }))
+      updateFeedPosts((posts, pageIndex) => (pageIndex === 0 ? [response.post, ...posts] : posts))
       }
 
       if (!options.background) {
@@ -1283,63 +1016,19 @@ function HomePage() {
     }
   }
 
+  const { fetchNextPage, hasNextPage, isFetchingNextPage, isLoading: isFeedLoading } = feedQuery
   const handleLoadMore = useCallback(async () => {
-    const nextCursor = feedState.nextCursor
-    const nextOffset = feedState.nextOffset
-
-    if (
-      isLoadingMoreRef.current ||
-      feedState.isLoading ||
-      !feedState.hasMore ||
-      (typeof nextOffset !== 'number' && !nextCursor)
-    ) {
+    if (isLoadingMoreRef.current || isFeedLoading || isFetchingNextPage || !hasNextPage) {
       return
     }
 
     isLoadingMoreRef.current = true
-    setFeedState((currentState) => ({
-      ...currentState,
-      isLoading: true,
-    }))
-
     try {
-      const payload = await getFeed({
-        limit: FEED_LIMIT,
-        ...(nextCursor ? { cursor: nextCursor } : { offset: nextOffset }),
-        view: activeFeedTab,
-        topic: selectedTopic || undefined,
-      })
-
-      setFeedState((currentState) => ({
-        posts: filterOutStoryPosts([
-          ...currentState.posts,
-          ...(payload.posts || []),
-        ]),
-        isLoading: false,
-        error: '',
-        loadMoreError: '',
-        hasMore: payload.pagination.hasMore,
-        nextCursor: payload.pagination.nextCursor || null,
-        nextOffset: payload.pagination.nextOffset,
-      }))
-    } catch (error) {
-      setFeedState((currentState) => ({
-        ...currentState,
-        isLoading: false,
-        loadMoreError: error.message || t('common.loadMoreFailed', { defaultValue: 'Daha fazla gönderi yüklenemedi.' }),
-      }))
+      await fetchNextPage()
     } finally {
       isLoadingMoreRef.current = false
     }
-  }, [
-    activeFeedTab,
-    feedState.hasMore,
-    feedState.isLoading,
-    feedState.nextCursor,
-    feedState.nextOffset,
-    selectedTopic,
-    t,
-  ])
+  }, [fetchNextPage, hasNextPage, isFeedLoading, isFetchingNextPage])
 
   useEffect(() => {
     if (!feedState.hasMore || !feedState.posts.length || !loadMoreSentinelRef.current) {
@@ -1407,11 +1096,8 @@ function HomePage() {
       return
     }
 
-    setSuggestionsState((currentState) => ({
-      ...currentState,
-      mode: nextMode,
-      note: '',
-    }))
+    setSuggestionsMode(nextMode)
+    setSuggestionsNotice((current) => ({ ...current, note: '' }))
   }
 
   async function handleFollowSuggestion(username) {
@@ -1423,10 +1109,9 @@ function HomePage() {
 
     try {
       await toggleFollowByUsername(username)
-      setSuggestionsState((currentState) => ({
-        ...currentState,
-        items: currentState.items.filter((item) => item.user.username !== username),
-      }))
+      queryClient.setQueryData(suggestionsKey, (current) =>
+        current ? { ...current, items: current.items.filter((item) => item.user.username !== username) } : current,
+      )
       setToast({ message: t('search.people.followed'), tone: 'success' })
     } catch (error) {
       setToast({
@@ -1470,17 +1155,15 @@ function HomePage() {
             refresh: true,
           })
 
-          setSuggestionsState((currentState) => ({
-            ...currentState,
-            mode: 'nearby',
+          queryClient.setQueryData(homeSuggestionsKey('nearby'), {
             items: payload.items || [],
-            isLoading: false,
-            error: '',
             locationEnabled: true,
-            note: payload.items?.length
-              ? t('home.suggestionsNearbyShowing')
-              : t('home.suggestionsNearbyEmpty'),
-          }))
+          })
+          setSuggestionsMode('nearby')
+          setSuggestionsNotice({
+            locationEnabled: true,
+            note: payload.items?.length ? t('home.suggestionsNearbyShowing') : t('home.suggestionsNearbyEmpty'),
+          })
           setToast({ message: t('search.nearby.updated'), tone: 'success' })
         } catch (error) {
           setToast({
@@ -1501,11 +1184,7 @@ function HomePage() {
           // Permission denial should not block the UI feedback.
         }
 
-        setSuggestionsState((currentState) => ({
-          ...currentState,
-          note: t('home.suggestionsPermissionFallback'),
-          locationEnabled: false,
-        }))
+        setSuggestionsNotice({ note: t('home.suggestionsPermissionFallback'), locationEnabled: false })
         setIsRequestingNearby(false)
         setToast({ message: t('search.nearby.permissionDenied'), tone: 'error' })
       },
@@ -1662,7 +1341,7 @@ function HomePage() {
 
     try {
       await registerStoryView(storyId)
-      setStoryState((currentState) => ({
+      updateStoryState((currentState) => ({
         ...currentState,
         rails: (currentState.rails || []).map((rail) => ({
           ...rail,
@@ -1693,13 +1372,7 @@ function HomePage() {
       return
     }
 
-    setFeedState((currentState) => ({
-      ...currentState,
-      posts: (currentState.posts || []).filter((post) => {
-        const currentPostId = `${post?._id || post?.id || ''}`.trim()
-        return currentPostId && currentPostId !== normalizedPostId
-      }),
-    }))
+    queryClient.setQueryData(feedQueryKey, (current) => removePostFromPages(current, normalizedPostId))
 
     if (notice?.message) {
       setToast({
@@ -1707,7 +1380,7 @@ function HomePage() {
         tone: notice.tone || 'success',
       })
     }
-  }, [])
+  }, [feedQueryKey, queryClient])
 
   return (
     <>
@@ -1715,12 +1388,12 @@ function HomePage() {
         title={
           selectedTopic
             ? `${selectedTopic} - ${t('home.trends')}`
-            : 'Nest Social - Home'
+            : t('pageSeo.homeTitle')
         }
         description={
           selectedTopic
             ? t('home.selectedTrendDescription', { topic: selectedTopic })
-            : 'A content-first feed connected to the live backend with publishing, trends, and messaging-ready social flows.'
+            : t('pageSeo.homeDescription')
         }
         structuredData={structuredData}
       />
@@ -1938,22 +1611,6 @@ function HomePage() {
                   nearbyAriaLabel={t('home.suggestionsNearbyAria')}
                   nearbyTitle={t('home.suggestionsNearbyTitle')}
                 />
-              )
-            }
-
-            if (item.type === 'ad') {
-              return (
-                <Suspense
-                  key={item.slotKey}
-                  fallback={
-                    <div className="min-h-[140px] w-full rounded-2xl border border-border bg-card p-4 animate-pulse" />
-                  }
-                >
-                  <GoogleAd
-                    variant="feed"
-                    slot="6236125845"
-                  />
-                </Suspense>
               )
             }
 

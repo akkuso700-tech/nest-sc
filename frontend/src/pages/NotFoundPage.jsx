@@ -9,8 +9,8 @@ function NotFoundPage() {
   return (
     <>
       <Seo
-        title="My Social 1 · Not Found"
-        description="Fallback route for unknown paths inside the selected language namespace."
+        title={t('pageSeo.notFoundTitle')}
+        description={t('pageSeo.notFoundDescription')}
       />
 
       <div className="flex min-h-screen items-center justify-center bg-zinc-50 px-4">

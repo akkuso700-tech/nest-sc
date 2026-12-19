@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import Seo from '../components/seo/Seo.jsx'
 import ActionToast from '../components/feedback/ActionToast.jsx'
@@ -8,6 +9,7 @@ import { authInputClassName } from '../components/auth/authStyles.js'
 import { confirmPasswordReset } from '../services/authService.js'
 
 function ResetPasswordPage() {
+  const { t } = useTranslation()
   const { lang } = useParams()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -75,8 +77,8 @@ function ResetPasswordPage() {
   return (
     <>
       <Seo
-        title="My Social 1 - Reset Password"
-        description="Sifre sifirlama tokeni ile yeni sifreni belirle."
+        title={t('pageSeo.resetPasswordTitle')}
+        description={t('pageSeo.resetPasswordDescription')}
       />
 
       <AuthShell

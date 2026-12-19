@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { copyTextToClipboard, shareWithNative, triggerHapticFeedback } from '../../utils/postShare.js'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 
 function LinkIcon({ className = 'size-4' }) {
   return (
@@ -93,17 +94,13 @@ export default function ShareMenuPopover({
     }
   }, [open])
 
-  // ESC to close
-  useEffect(() => {
-    if (!open) return
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape') {
-        onClose?.()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [open, onClose])
+  // Mobile renders a modal sheet; desktop a small popover (Escape + focus return only).
+  const dialogRef = useAccessibleDialog({
+    open: Boolean(open && sharePayload?.url),
+    onClose,
+    trapFocus: isMobile,
+    lockScroll: isMobile,
+  })
 
   if (!open || !sharePayload?.url) {
     return null
@@ -180,6 +177,7 @@ export default function ShareMenuPopover({
           }
           e.stopPropagation()
         }}
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={titleText}
@@ -341,7 +339,8 @@ export default function ShareMenuPopover({
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.stopPropagation()}
-      role="menu"
+      ref={dialogRef}
+      role="dialog"
       aria-label={titleText}
     >
       {/* Direct Copy Bar */}

@@ -1,3 +1,4 @@
+import i18n from '../i18n/index.js'
 import { apiBaseUrl, apiRequest, getAccessToken } from '../lib/apiClient.js'
 
 export interface AiChatMessage {
@@ -43,14 +44,14 @@ export async function streamAiChat({
       const errorMsg =
         errorData.error ||
         errorData.message ||
-        `İstek başarısız oldu (${response.status})`
+        i18n.t('aiAssistant.requestFailed', { status: response.status })
       const err = new Error(errorMsg)
       onError?.(err)
       throw err
     }
 
     if (!response.body) {
-      const err = new Error('Yanıt akışı başlatılamadı.')
+      const err = new Error(i18n.t('aiAssistant.streamFailed'))
       onError?.(err)
       throw err
     }

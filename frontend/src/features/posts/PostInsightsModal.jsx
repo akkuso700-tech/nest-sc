@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { getPostInsights } from '../../services/postsService.js'
 import { resolveMediaUrl } from '../../utils/media.js'
 import { formatRelativeTime } from '../../utils/social.js'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 
 function ChartBarIcon({ className = '' }) {
   return (
@@ -304,8 +305,8 @@ function TrendLineChart({
         >
           <defs>
             <linearGradient id="trendGradient" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="rgb(var(--color-primary))" stopOpacity="0.32" />
-              <stop offset="95%" stopColor="rgb(var(--color-primary))" stopOpacity="0.0" />
+              <stop offset="0%" stopColor="rgb(var(--rgb-primary))" stopOpacity="0.32" />
+              <stop offset="95%" stopColor="rgb(var(--rgb-primary))" stopOpacity="0.0" />
             </linearGradient>
           </defs>
 
@@ -315,7 +316,7 @@ function TrendLineChart({
             y1={paddingTop + 6}
             x2={svgWidth - paddingRight}
             y2={paddingTop + 6}
-            stroke="rgb(var(--color-border-soft))"
+            stroke="rgb(var(--rgb-border-soft))"
             strokeDasharray="4 4"
             strokeWidth="1"
           />
@@ -334,7 +335,7 @@ function TrendLineChart({
             y1={(paddingTop + 6 + baselineY) / 2}
             x2={svgWidth - paddingRight}
             y2={(paddingTop + 6 + baselineY) / 2}
-            stroke="rgb(var(--color-border-soft))"
+            stroke="rgb(var(--rgb-border-soft))"
             strokeDasharray="4 4"
             strokeWidth="1"
           />
@@ -345,7 +346,7 @@ function TrendLineChart({
             y1={baselineY}
             x2={svgWidth - paddingRight}
             y2={baselineY}
-            stroke="rgb(var(--color-border))"
+            stroke="rgb(var(--rgb-border))"
             strokeWidth="1"
           />
           <text
@@ -365,7 +366,7 @@ function TrendLineChart({
             <path
               d={linePath}
               fill="none"
-              stroke="rgb(var(--color-primary))"
+              stroke="rgb(var(--rgb-primary))"
               strokeWidth="2.5"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -382,8 +383,8 @@ function TrendLineChart({
                   cx={pt.x}
                   cy={pt.y}
                   r={isSelected ? 4.5 : 3}
-                  fill={isSelected ? 'rgb(var(--color-primary))' : 'rgb(var(--color-card))'}
-                  stroke="rgb(var(--color-primary))"
+                  fill={isSelected ? 'rgb(var(--rgb-primary))' : 'rgb(var(--rgb-card))'}
+                  stroke="rgb(var(--rgb-primary))"
                   strokeWidth="2"
                   className="transition-all duration-150"
                 />
@@ -398,7 +399,7 @@ function TrendLineChart({
                 y1={paddingTop}
                 x2={activePoint.x}
                 y2={baselineY}
-                stroke="rgb(var(--color-primary))"
+                stroke="rgb(var(--rgb-primary))"
                 strokeWidth="1.5"
                 strokeDasharray="3 3"
                 opacity="0.8"
@@ -407,15 +408,15 @@ function TrendLineChart({
                 cx={activePoint.x}
                 cy={activePoint.y}
                 r="9"
-                fill="rgb(var(--color-primary))"
+                fill="rgb(var(--rgb-primary))"
                 fillOpacity="0.22"
               />
               <circle
                 cx={activePoint.x}
                 cy={activePoint.y}
                 r="4.5"
-                fill="rgb(var(--color-primary))"
-                stroke="rgb(var(--color-card))"
+                fill="rgb(var(--rgb-primary))"
+                stroke="rgb(var(--rgb-card))"
                 strokeWidth="2"
               />
             </g>
@@ -504,17 +505,7 @@ export default function PostInsightsModal({
     }
   }, [open, postId, timeRange, t])
 
-  // ESC key listener
-  useEffect(() => {
-    if (!open) return
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        onClose?.()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [open, onClose])
+  const dialogRef = useAccessibleDialog({ open, onClose })
 
   if (!open) return null
 
@@ -783,6 +774,7 @@ export default function PostInsightsModal({
       <div
         className="fixed inset-0 z-[135] flex items-end justify-center bg-black/60 backdrop-blur-sm transition-opacity"
         onClick={onClose}
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="insights-title"
@@ -828,6 +820,7 @@ export default function PostInsightsModal({
     <div
       className="fixed inset-0 z-[135] flex items-center justify-center bg-black/60 px-4 backdrop-blur-sm transition-opacity"
       onClick={onClose}
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="insights-title"

@@ -160,6 +160,7 @@ const envSchema = z.object({
   LOOP_BACKFILL_MAX_SOURCE_BYTES: z.coerce.number().int().positive().default(100 * 1024 * 1024),
   LOOP_UPLOAD_CONCURRENCY: z.coerce.number().int().min(1).max(6).default(3),
   LOOP_DIRECT_UPLOAD_ENABLED: z.string().optional(),
+  MONETIZATION_SIMULATION_ENABLED: z.string().optional(),
   LOOP_DIRECT_UPLOAD_URL: optionalTrimmedString(10),
   LOOP_DIRECT_UPLOAD_SECRET: optionalTrimmedString(32),
   LOOP_DIRECT_UPLOAD_TICKET_TTL_SECONDS: z.coerce.number().int().min(60).max(1800).default(600),
@@ -311,6 +312,11 @@ const env = {
   loopBackfillMaxSourceBytes: rawEnv.LOOP_BACKFILL_MAX_SOURCE_BYTES,
   loopUploadConcurrency: rawEnv.LOOP_UPLOAD_CONCURRENCY,
   loopDirectUploadEnabled: parseBoolean(rawEnv.LOOP_DIRECT_UPLOAD_ENABLED, false),
+  // "Add sample earning" credits a real wallet: off in production unless explicitly enabled (e.g. a demo server).
+  monetizationSimulationEnabled: parseBoolean(
+    rawEnv.MONETIZATION_SIMULATION_ENABLED,
+    rawEnv.NODE_ENV !== 'production',
+  ),
   loopDirectUploadUrl: rawEnv.LOOP_DIRECT_UPLOAD_URL || rawEnv.HOSTINGER_UPLOAD_URL || undefined,
   loopDirectUploadSecret: rawEnv.LOOP_DIRECT_UPLOAD_SECRET || undefined,
   loopDirectUploadTicketTtlSeconds: rawEnv.LOOP_DIRECT_UPLOAD_TICKET_TTL_SECONDS,

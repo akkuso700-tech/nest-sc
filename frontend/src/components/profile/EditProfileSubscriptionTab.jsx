@@ -1,5 +1,6 @@
 import VerifiedBadge from '../common/VerifiedBadge.jsx'
 import { AlertTriangleIcon } from './EditProfileCommon.jsx'
+import DialogPanel from '../ui/DialogPanel.jsx'
 
 export function EditProfileSubscriptionTab({
   user,
@@ -322,10 +323,8 @@ export function EditProfileSubscriptionTab({
       {subscriptionActionState.confirmModal && (
         <div
           className="fixed inset-0 z-[160] flex items-center justify-center bg-zinc-950/60 p-4 backdrop-blur-sm animate-in fade-in duration-150"
-          role="dialog"
-          aria-modal="true"
         >
-          <div
+          <DialogPanel onClose={subscriptionActionState.isSubmitting ? undefined : () => setSubscriptionActionState({ confirmModal: null, targetPlan: null, error: '', isSubmitting: false })}
             className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-2xl animate-in zoom-in-95 duration-150"
             onMouseDown={(e) => e.stopPropagation()}
           >
@@ -438,7 +437,7 @@ export function EditProfileSubscriptionTab({
                 </div>
               </div>
             )}
-          </div>
+          </DialogPanel>
         </div>
       )}
     </>

@@ -1,3 +1,5 @@
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
+
 export function DisclaimerModal({
   show,
   dontShowAgain,
@@ -5,12 +7,14 @@ export function DisclaimerModal({
   onAccept,
   t,
 }) {
+  const dialogRef = useAccessibleDialog({ open: Boolean(show), closeOnEscape: false })
   if (!show) return null
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
       <div
         className="relative w-full max-w-md overflow-hidden rounded-md border border-border bg-card p-6 sm:p-7 text-text shadow-2xl animate-in fade-in zoom-in-95 duration-200"
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
       >
@@ -77,12 +81,14 @@ export function DisclaimerModal({
 }
 
 export function GuestTimeoutModal({ show, lang, navigate, t }) {
+  const dialogRef = useAccessibleDialog({ open: Boolean(show), closeOnEscape: false })
   if (!show) return null
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-300">
       <div
         className="relative w-full max-w-md overflow-hidden rounded-md border border-border bg-card p-6 sm:p-8 text-text shadow-2xl text-center animate-in zoom-in-95 duration-200"
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
       >

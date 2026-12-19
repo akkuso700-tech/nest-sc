@@ -8,22 +8,23 @@ import PostCard from '../features/posts/PostCard.jsx'
 import PostComposer from '../features/posts/PostComposer.jsx'
 import CreateGroupModal from '../components/groups/CreateGroupModal.jsx'
 import GroupsSidebar from '../components/groups/GroupsSidebar.jsx'
-import { getGroupsSidebarCache, setGroupsSidebarCache } from '../features/groups/sidebarCache.js'
+import { useQueryClient } from '@tanstack/react-query'
+import { cacheFieldSetter, mapGroupCard } from '../lib/groupCards.js'
+import {
+  groupQueryKeys,
+  useGroupMembersQuery,
+  useGroupPostsQuery,
+  useGroupQuery,
+  useGroupsSidebarQuery,
+} from '../hooks/queries/useGroupsQueries.js'
 import { buildShareTargets, copyTextToClipboard, isMobileShareSupported, shareWithNative } from '../utils/postShare.js'
 import { useAuth } from '../store/AuthContext.jsx'
-import { createGroup, createGroupPost, getGroupBySlug, getGroupMembers, getGroupPosts, getGroupsSidebar, joinGroup, leaveGroup } from '../services/groupsService.js'
+import { createGroup, createGroupPost, joinGroup, leaveGroup } from '../services/groupsService.js'
 import { MOBILE_VIEWPORT_QUERY, useMediaQuery } from '../hooks/useMediaQuery.js'
+import DialogPanel from '../components/ui/DialogPanel.jsx'
 
-function mapGroupCard(group) {
-  return {
-    id: group.id,
-    slug: group.slug,
-    name: group.name,
-    members: `${group?.stats?.memberCount || 0} uye`,
-    avatar: `${group.name || 'G'}`.slice(0, 2).toUpperCase(),
-    coverImageUrl: group.coverImageUrl || '',
-  }
-}
+const NO_ITEMS = []
+const EMPTY_SIDEBAR = { managed: [], joined: [], suggested: [] }
 
 export default function JoinedGroupPage() {
   const { t } = useTranslation()
@@ -33,63 +34,17 @@ export default function JoinedGroupPage() {
   const [activeTab, setActiveTab] = useState('posts')
   const [memberSearch, setMemberSearch] = useState('')
   const [debouncedMemberSearch, setDebouncedMemberSearch] = useState('')
-  const [group, setGroup] = useState(null)
-  const [posts, setPosts] = useState([])
-  const [members, setMembers] = useState([])
-  const [sidebarState, setSidebarState] = useState(() => {
-    const cache = getGroupsSidebarCache()
-    return { managed: cache.managed || [], joined: cache.joined || [] }
-  })
   const [isPublishing, setIsPublishing] = useState(false)
   const [isCreateGroupModalOpen, setIsCreateGroupModalOpen] = useState(false)
   const [sidebarMode, setSidebarMode] = useState('feed')
   const [joinNotice, setJoinNotice] = useState('')
   const [postApprovalNotice, setPostApprovalNotice] = useState('')
-  const [isPageLoading, setIsPageLoading] = useState(true)
   const [isShareMenuOpen, setIsShareMenuOpen] = useState(false)
   const [isShareProcessing, setIsShareProcessing] = useState(false)
   const [composerOpenKey, setComposerOpenKey] = useState(0)
   const [forceComposerExpanded, setForceComposerExpanded] = useState(false)
   const isMobileViewport = useMediaQuery(MOBILE_VIEWPORT_QUERY)
   const shareMenuRef = useRef(null)
-
-  useEffect(() => {
-    if (status === 'loading') return undefined
-    if (!isAuthenticated) {
-      setIsPageLoading(false)
-      return undefined
-    }
-    let cancelled = false
-    ;(async () => {
-      setIsPageLoading(true)
-      const [groupPayload, sidebarPayload] = await Promise.all([
-        getGroupBySlug(groupSlug),
-        getGroupsSidebar({ limit: 30 }),
-      ])
-      if (cancelled) return
-      setGroup(groupPayload.group)
-      const nextSidebarState = {
-        managed: (sidebarPayload.managed || []).map(mapGroupCard),
-        joined: (sidebarPayload.joined || []).map(mapGroupCard),
-      }
-      setGroupsSidebarCache({ ...getGroupsSidebarCache(), ...nextSidebarState })
-      setSidebarState(nextSidebarState)
-      setIsPageLoading(false)
-    })().catch(() => {
-      if (!cancelled) setIsPageLoading(false)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [isAuthenticated, groupSlug, status])
-
-  useEffect(() => {
-    if (!group?.id) return
-    ;(async () => {
-      const postsPayload = await getGroupPosts(group.id, { limit: 20 })
-      setPosts(postsPayload.posts || [])
-    })().catch(() => {})
-  }, [group?.id])
 
   useEffect(() => {
     const timeoutId = setTimeout(() => {
@@ -99,17 +54,27 @@ export default function JoinedGroupPage() {
     return () => clearTimeout(timeoutId)
   }, [memberSearch])
 
-  useEffect(() => {
-    if (!group?.id) return
-    ;(async () => {
-      const membersPayload = await getGroupMembers(group.id, {
-        q: debouncedMemberSearch,
-        limit: 100,
-      })
-      setMembers(membersPayload.members || [])
-    })().catch(() => {})
-  }, [group?.id, debouncedMemberSearch])
-
+  // Group data comes from React Query, cached per group (and per member search): moving between
+  // groups or typing a new search cannot show another group's or an older search's answer.
+  const queryClient = useQueryClient()
+  const canLoad = status !== 'loading' && isAuthenticated
+  const sidebarQuery = useGroupsSidebarQuery({ enabled: canLoad })
+  const groupQuery = useGroupQuery(groupSlug, { enabled: canLoad })
+  const group = canLoad ? groupQuery.data?.group ?? null : null
+  const groupId = group?.id || ''
+  const postsQuery = useGroupPostsQuery(groupId)
+  const membersQuery = useGroupMembersQuery(groupId, debouncedMemberSearch)
+  const posts = postsQuery.data?.posts || NO_ITEMS
+  const members = membersQuery.data?.members || NO_ITEMS
+  const sidebarState = sidebarQuery.data || EMPTY_SIDEBAR
+  const isPageLoading = status === 'loading' || (canLoad && groupQuery.isPending)
+  const setGroup = cacheFieldSetter(queryClient, groupQueryKeys.detail(groupSlug), 'group', null)
+  const setPosts = cacheFieldSetter(queryClient, groupQueryKeys.posts(groupId), 'posts', NO_ITEMS)
+  const setSidebarState = (next) =>
+    queryClient.setQueryData(groupQueryKeys.sidebar(), (current) => {
+      const base = current || EMPTY_SIDEBAR
+      return { ...base, ...(typeof next === 'function' ? next(base) : next) }
+    })
   async function handleCreateGroupPost(payload) {
     if (!group?.id) return null
     setIsPublishing(true)
@@ -294,11 +259,6 @@ export default function JoinedGroupPage() {
                               ...current,
                               joined: current.joined.filter((item) => item.id !== group.id),
                             }))
-                            const cache = getGroupsSidebarCache()
-                            setGroupsSidebarCache({
-                              ...cache,
-                              joined: cache.joined.filter((item) => item.id !== group.id),
-                            })
                             return
                           }
 
@@ -317,11 +277,6 @@ export default function JoinedGroupPage() {
                               ? current.joined
                               : [joinedItem, ...current.joined],
                           }))
-                          const cache = getGroupsSidebarCache()
-                          setGroupsSidebarCache({
-                            ...cache,
-                            joined: cache.joined.some((item) => item.id === group.id) ? cache.joined : [joinedItem, ...cache.joined],
-                          })
                         }}
                         className={`rounded-lg border border-white/35 bg-white/15 px-3 py-2 text-xs font-semibold text-white transition-all duration-200 ease-out hover:bg-white/25 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-70 ${group.viewerMembershipStatus === 'pending' ? 'animate-pulse' : ''}`}
                       >
@@ -455,7 +410,7 @@ export default function JoinedGroupPage() {
 
       {joinNotice ? (
         <div className="fixed inset-0 z-[95] bg-black/45 p-4 backdrop-blur-sm">
-          <div className="mx-auto mt-24 w-full max-w-md rounded-[20px] border border-border bg-card p-5 shadow-2xl">
+          <DialogPanel onClose={() => setJoinNotice('')} aria-label={t('groups.pendingTab')} className="mx-auto mt-24 w-full max-w-md rounded-[20px] border border-border bg-card p-5 shadow-2xl">
             <h3 className="text-base font-semibold text-text">{t('groups.pendingTab')}</h3>
             <p className="mt-2 text-sm text-muted">{joinNotice}</p>
             <div className="mt-4 flex justify-end">
@@ -463,13 +418,13 @@ export default function JoinedGroupPage() {
                 {t('common.close')}
               </button>
             </div>
-          </div>
+          </DialogPanel>
         </div>
       ) : null}
 
       {postApprovalNotice ? (
         <div className="fixed inset-0 z-[96] bg-black/45 p-4 backdrop-blur-sm">
-          <div className="mx-auto mt-24 w-full max-w-md rounded-[20px] border border-border bg-card p-5 shadow-2xl">
+          <DialogPanel onClose={() => setPostApprovalNotice('')} aria-label={t('notificationsPage.title')} className="mx-auto mt-24 w-full max-w-md rounded-[20px] border border-border bg-card p-5 shadow-2xl">
             <h3 className="text-base font-semibold text-text">{t('notificationsPage.title')}</h3>
             <p className="mt-2 text-sm text-muted">{postApprovalNotice}</p>
             <div className="mt-4 flex justify-end">
@@ -477,7 +432,7 @@ export default function JoinedGroupPage() {
                 {t('common.close')}
               </button>
             </div>
-          </div>
+          </DialogPanel>
         </div>
       ) : null}
 

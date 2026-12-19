@@ -1,4 +1,5 @@
-import React, { useEffect } from 'react'
+import React from 'react'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 
 export type ModalSize = 'sm' | 'md' | 'lg' | 'xl' | 'full'
 
@@ -35,34 +36,19 @@ export function Modal({
   closeOnOverlayClick = true,
   className = '',
 }: ModalProps) {
-  useEffect(() => {
-    if (!isOpen) return
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (closeOnEsc && e.key === 'Escape') {
-        onClose()
-      }
-    }
-
-    document.addEventListener('keydown', handleKeyDown)
-    document.body.style.overflow = 'hidden'
-
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown)
-      document.body.style.overflow = ''
-    }
-  }, [isOpen, closeOnEsc, onClose])
+  const dialogRef = useAccessibleDialog({ open: isOpen, onClose, closeOnEscape: closeOnEsc })
 
   if (!isOpen) return null
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/60 backdrop-blur-sm transition-all animate-in fade-in duration-150"
       onClick={closeOnOverlayClick ? onClose : undefined}
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
         className={`relative w-full overflow-hidden rounded-3xl bg-white dark:bg-zinc-900 shadow-2xl border border-zinc-200/80 dark:border-zinc-800 transition-all ${sizeClasses[size]} ${className}`.trim()}
         onClick={(e) => e.stopPropagation()}
       >

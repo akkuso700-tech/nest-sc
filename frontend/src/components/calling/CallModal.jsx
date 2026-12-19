@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import UserAvatar from '../common/UserAvatar.jsx'
 import VerifiedBadge from '../common/VerifiedBadge.jsx'
 import { getFullName } from '../../utils/social.js'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 
 function formatDuration(seconds) {
   const mins = Math.floor(seconds / 60)
@@ -41,6 +42,14 @@ export default function CallModal({
   const isVideo = activeCall?.callType === 'video'
   const isConnected = callState === 'connected'
   const peer = activeCall?.peer
+
+  // Escape minimizes the call instead of ending it.
+  useAccessibleDialog({
+    open: Boolean(activeCall) && !isMinimized,
+    containerRef: modalContainerRef,
+    focusContainer: true,
+    onClose: onToggleMinimize,
+  })
 
   // Sync streams with video and audio elements
   useEffect(() => {
@@ -214,6 +223,9 @@ export default function CallModal({
   return (
     <div
       ref={modalContainerRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label={t(isVideo ? 'calling.videoCall' : 'calling.voiceCall')}
       className={`fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/80 backdrop-blur-md animate-fade-in transition-all ${
         isVideo
           ? isFullscreen

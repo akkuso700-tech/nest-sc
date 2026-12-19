@@ -7,6 +7,7 @@ import { resolveMediaUrl } from '../../utils/media.js'
 import { getAvatarLabel, getFullName } from '../../utils/social.js'
 import VerifiedBadge from '../../components/common/VerifiedBadge.jsx'
 import { useAuth } from '../../store/AuthContext.jsx'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 
 function SearchIcon({ className = '' }) {
   return (
@@ -169,17 +170,7 @@ export default function PostLikesModal({
     }
   }, [debouncedSearch, open, fetchLikes])
 
-  // ESC to close
-  useEffect(() => {
-    if (!open) return
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape') {
-        onClose?.()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [open, onClose])
+  const dialogRef = useAccessibleDialog({ open, onClose })
 
   if (!open) {
     return null
@@ -370,6 +361,7 @@ export default function PostLikesModal({
       <div
         className="fixed inset-0 z-[130] flex items-end justify-center bg-black/60 backdrop-blur-sm transition-opacity"
         onClick={onClose}
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="post-likes-title"
@@ -443,6 +435,7 @@ export default function PostLikesModal({
     <div
       className="fixed inset-0 z-[130] flex items-center justify-center bg-black/60 px-4 backdrop-blur-sm transition-opacity"
       onClick={onClose}
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="post-likes-title"

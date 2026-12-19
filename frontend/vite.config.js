@@ -16,8 +16,13 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('/src/i18n/')) {
-            return 'app-i18n'
+          // One chunk per language keeps each translation bundle under the
+          // largest-chunk performance budget. The i18n setup modules stay
+          // ungrouped: Rolldown pulls a grouped module's dependencies into the
+          // same chunk, which would merge every language back together.
+          const language = id.match(/\/src\/i18n\/(en|tr|de|es)\.js$/)?.[1]
+          if (language) {
+            return `app-i18n-${language}`
           }
           if (!id.includes('node_modules')) return undefined
           if (id.includes('react-router') || id.includes('@remix-run/router')) {

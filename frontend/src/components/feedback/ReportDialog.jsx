@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 import { createReport } from '../../services/reportService.js'
 
 const reasonOptions = [
@@ -22,6 +23,8 @@ function ReportDialog({
   const [details, setDetails] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [feedback, setFeedback] = useState('')
+  const titleId = useId()
+  const dialogRef = useAccessibleDialog({ open: Boolean(open && targetKind && targetId), onClose })
 
   useEffect(() => {
     if (open) {
@@ -61,10 +64,14 @@ function ReportDialog({
     <div className="fixed inset-0 z-[90] bg-black/45 backdrop-blur-sm" onClick={onClose}>
       <div className="flex min-h-full items-center justify-center p-4">
         <div
+          ref={dialogRef}
           className="w-full max-w-lg rounded-[28px] border border-zinc-200 bg-white p-6 shadow-2xl"
           onClick={(event) => event.stopPropagation()}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={titleId}
         >
-          <h2 className="text-xl font-semibold text-zinc-950">{title}</h2>
+          <h2 id={titleId} className="text-xl font-semibold text-zinc-950">{title}</h2>
           <p className="mt-2 text-sm leading-6 text-zinc-500">
             Tell us why this should be reviewed by the moderation team.
           </p>

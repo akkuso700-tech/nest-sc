@@ -1,4 +1,5 @@
 import { useNavigate, useParams } from 'react-router-dom'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 import { useTranslation } from 'react-i18next'
 
 export function GuestLoungeGateModal({ isOpen, onClose, actionLabel }) {
@@ -6,6 +7,7 @@ export function GuestLoungeGateModal({ isOpen, onClose, actionLabel }) {
   const navigate = useNavigate()
   const { t } = useTranslation()
 
+  const dialogRef = useAccessibleDialog({ open: Boolean(isOpen), onClose })
   if (!isOpen) return null
 
   const returnPath = encodeURIComponent(`/${lang}/hidden-profile`)
@@ -14,6 +16,7 @@ export function GuestLoungeGateModal({ isOpen, onClose, actionLabel }) {
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
       <div
         className="relative w-full max-w-md overflow-hidden rounded-md border border-border bg-card p-6 sm:p-8 text-text shadow-2xl"
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
       >

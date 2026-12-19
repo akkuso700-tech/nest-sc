@@ -87,7 +87,7 @@ export default function ProfileDropdown({
   return (
     <div
       className="dropdown-pop absolute right-0 top-[calc(100%+8px)] z-[70] w-[320px] max-w-[calc(100vw-20px)] rounded-2xl border border-border bg-card p-2.5 shadow-[0_24px_60px_rgba(15,23,42,0.22)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.7)]"
-      style={{ backgroundColor: 'rgb(var(--color-card))' }}
+      style={{ backgroundColor: 'rgb(var(--rgb-card))' }}
       data-dropdown-shell="true"
     >
       <div className="subtle-scrollbar max-h-[calc(100vh-80px)] space-y-2 overflow-y-auto">

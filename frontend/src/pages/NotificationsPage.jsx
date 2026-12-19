@@ -6,16 +6,20 @@ import Seo from '../components/seo/Seo.jsx'
 import UserAvatar from '../components/common/UserAvatar.jsx'
 import VerifiedBadge from '../components/common/VerifiedBadge.jsx'
 import { useAuth } from '../store/AuthContext.jsx'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryKeys } from '../lib/queryKeys'
+import { summarizeNotifications } from '../lib/inboxSummary.js'
+import {
+  markNotificationsReadInCache,
+  removeNotificationFromCache,
+  useInboxRealtime,
+} from '../hooks/queries/useInbox.js'
 import {
   deleteNotification,
   getNotifications,
   markAllNotificationsRead,
   markNotificationRead,
 } from '../services/notificationsService.js'
-import {
-  connectSocketClient,
-  disconnectSocketClient,
-} from '../services/socketClient.js'
 import {
   formatNotificationContent,
   formatRelativeTime,
@@ -49,12 +53,26 @@ function NotificationsPage() {
   const navigate = useNavigate()
   const { t } = useTranslation()
   const { isAuthenticated, status } = useAuth()
-  const [notificationsState, setNotificationsState] = useState({
-    items: [],
-    isLoading: true,
-    error: '',
-    unreadOnly: false,
+  const queryClient = useQueryClient()
+  const [unreadOnly, setUnreadOnly] = useState(false)
+  const [actionError, setActionError] = useState('')
+  const listParams = { unreadOnly, limit: 50 }
+  const notificationsQuery = useQuery({
+    queryKey: queryKeys.notifications.list(listParams),
+    queryFn: () => getNotifications(listParams),
+    select: (payload) => summarizeNotifications(payload).items,
+    staleTime: 15 * 1000,
+    refetchOnWindowFocus: true,
+    enabled: isAuthenticated,
   })
+  // New, read and deleted notifications from other tabs or devices refresh the list.
+  useInboxRealtime(isAuthenticated)
+  const items = notificationsQuery.data || []
+  const isListLoading = notificationsQuery.isPending
+  const listError = notificationsQuery.isError
+    ? notificationsQuery.error?.message || t('notificationsPage.errors.load')
+    : ''
+  const errorMessage = actionError || listError
   const [isMarkingAll, setIsMarkingAll] = useState(false)
   const [openMenuId, setOpenMenuId] = useState(null)
   const [deletingId, setDeletingId] = useState(null)
@@ -76,131 +94,6 @@ function NotificationsPage() {
     }
   }, [openMenuId])
 
-  useEffect(() => {
-    if (status === 'loading') {
-      return undefined
-    }
-
-    if (!isAuthenticated) {
-      setNotificationsState({
-        items: [],
-        isLoading: false,
-        error: '',
-        unreadOnly: false,
-      })
-      return undefined
-    }
-
-    let cancelled = false
-
-    async function loadNotifications() {
-      setNotificationsState((currentState) => ({
-        ...currentState,
-        isLoading: true,
-        error: '',
-      }))
-
-      try {
-        const payload = await getNotifications({
-          unreadOnly: notificationsState.unreadOnly,
-          limit: 50,
-        })
-
-        if (cancelled) {
-          return
-        }
-
-        setNotificationsState((currentState) => ({
-  ...currentState,
-  items: (payload.notifications || []).filter(n => {
-    const k = n.entityKind || n.type;
-    return k !== 'message';
-  }),
-  isLoading: false,
-  error: '',
-}))
-      } catch (error) {
-        if (cancelled) {
-          return
-        }
-
-        setNotificationsState((currentState) => ({
-          ...currentState,
-          items: [],
-          isLoading: false,
-          error: error.message || t('notificationsPage.errors.load'),
-        }))
-      }
-    }
-
-    loadNotifications()
-
-    return () => {
-      cancelled = true
-    }
-  }, [isAuthenticated, notificationsState.unreadOnly, status, t])
-
-  useEffect(() => {
-    if (!isAuthenticated) {
-      return undefined
-    }
-
-    const socket = connectSocketClient()
-
-    function handleNotificationNew(notification) {
-      if (notification.type === 'message' || (notification.entityKind || '') === 'message') {
-        return;
-      }
-      setNotificationsState((currentState) => {
-        const existingIndex = currentState.items.findIndex((item) => item._id === notification._id)
-        if (existingIndex >= 0) {
-          const updated = [...currentState.items]
-          updated.splice(existingIndex, 1)
-          return {
-            ...currentState,
-            items: [notification, ...updated],
-          }
-        }
-        return {
-          ...currentState,
-          items: [notification, ...currentState.items],
-        }
-      })
-    }
-
-    function handleNotificationRead(notification) {
-      setNotificationsState((currentState) => ({
-        ...currentState,
-        items: currentState.items.map((item) =>
-          item._id === notification._id ? notification : item,
-        ),
-      }))
-    }
-
-    function handleNotificationReadAll(payload) {
-      setNotificationsState((currentState) => ({
-        ...currentState,
-        items: currentState.items.map((item) => ({
-          ...item,
-          readAt: item.readAt || payload.readAt,
-        })),
-      }))
-    }
-
-    socket.on('notification:new', handleNotificationNew)
-    socket.on('notification:updated', handleNotificationNew)
-    socket.on('notification:read', handleNotificationRead)
-    socket.on('notification:read:all', handleNotificationReadAll)
-
-    return () => {
-      socket.off('notification:new', handleNotificationNew)
-      socket.off('notification:updated', handleNotificationNew)
-      socket.off('notification:read', handleNotificationRead)
-      socket.off('notification:read:all', handleNotificationReadAll)
-      disconnectSocketClient()
-    }
-  }, [isAuthenticated])
-
   if (status === 'loading') {
     return (
       <div className="flex min-h-screen items-center justify-center bg-bg text-text">
@@ -216,18 +109,10 @@ function NotificationsPage() {
   async function handleMarkRead(notificationId) {
     try {
       const payload = await markNotificationRead(notificationId)
-
-      setNotificationsState((currentState) => ({
-        ...currentState,
-        items: currentState.items.map((item) =>
-          item._id === notificationId ? payload.notification : item,
-        ),
-      }))
+      markNotificationsReadInCache(queryClient, [notificationId], payload?.notification?.readAt)
+      setActionError('')
     } catch (error) {
-      setNotificationsState((currentState) => ({
-        ...currentState,
-        error: error.message || t('notificationsPage.errors.markRead'),
-      }))
+      setActionError(error.message || t('notificationsPage.errors.markRead'))
     }
   }
 
@@ -236,19 +121,10 @@ function NotificationsPage() {
 
     try {
       const payload = await markAllNotificationsRead()
-
-      setNotificationsState((currentState) => ({
-        ...currentState,
-        items: currentState.items.map((item) => ({
-          ...item,
-          readAt: item.readAt || payload.readAt,
-        })),
-      }))
+      markNotificationsReadInCache(queryClient, 'all', payload?.readAt)
+      setActionError('')
     } catch (error) {
-      setNotificationsState((currentState) => ({
-        ...currentState,
-        error: error.message || t('notificationsPage.errors.markAll'),
-      }))
+      setActionError(error.message || t('notificationsPage.errors.markAll'))
     } finally {
       setIsMarkingAll(false)
     }
@@ -258,16 +134,10 @@ function NotificationsPage() {
     setDeletingId(notificationId)
     try {
       await deleteNotification(notificationId)
-
-      setNotificationsState((currentState) => ({
-        ...currentState,
-        items: currentState.items.filter((item) => item._id !== notificationId),
-      }))
+      removeNotificationFromCache(queryClient, notificationId)
+      setActionError('')
     } catch (error) {
-      setNotificationsState((currentState) => ({
-        ...currentState,
-        error: error.message || t('notificationsPage.errors.delete'),
-      }))
+      setActionError(error.message || t('notificationsPage.errors.delete'))
     } finally {
       setDeletingId(null)
     }
@@ -299,7 +169,7 @@ function NotificationsPage() {
   return (
     <>
       <Seo
-        title={`My Social 1 - ${t('pages.notifications')}`}
+        title={`${t('pages.notifications')} · Nest Social`}
         description={t('notificationsPage.seoDescription')}
       />
 
@@ -321,19 +191,15 @@ function NotificationsPage() {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() =>
-                  setNotificationsState((currentState) => ({
-                    ...currentState,
-                    unreadOnly: !currentState.unreadOnly,
-                  }))
-                }
+                onClick={() => setUnreadOnly((current) => !current)}
+                aria-pressed={unreadOnly}
                 className={`rounded-lg border px-3 py-2 text-xs font-regular ${
-                  notificationsState.unreadOnly
+                  unreadOnly
                     ? 'border-border-strong bg-primary text-inverse'
                     : 'border-border bg-card text-text hover:bg-secondary'
                 }`}
               >
-                {notificationsState.unreadOnly
+                {unreadOnly
                   ? t('notificationsPage.filters.unreadOnly')
                   : t('notificationsPage.filters.all')}
               </button>
@@ -350,26 +216,26 @@ function NotificationsPage() {
             </div>
           </div>
 
-          {notificationsState.error ? (
+          {errorMessage ? (
             <div className="mt-5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-600">
-              {notificationsState.error}
+              {errorMessage}
             </div>
           ) : null}
 
           <div className="space-y-0 md:mt-5 md:space-y-3">
-            {notificationsState.isLoading ? (
+            {isListLoading ? (
               <div className="rounded-3xl border border-border bg-secondary px-4 py-5 text-sm text-muted">
                 {t('notificationsPage.loading')}
               </div>
             ) : null}
 
-            {!notificationsState.isLoading && !notificationsState.items.length ? (
+            {!isListLoading && !items.length ? (
               <div className="rounded-3xl border border-dashed border-border bg-secondary px-4 py-5 text-sm text-muted">
                 {t('notificationsPage.empty')}
               </div>
             ) : null}
 
-            {notificationsState.items.map((notification) => {
+            {items.map((notification) => {
               const actor = notification.actor || {}
               const isUnread = !notification.readAt
               const content = formatNotificationContent(notification, t)

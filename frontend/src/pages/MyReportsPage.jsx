@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Navigate, useParams } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
 import Seo from '../components/seo/Seo.jsx'
 import SocialLayout from '../layouts/SocialLayout.jsx'
 import { getMyReports } from '../services/reportService.js'
@@ -25,6 +26,7 @@ function getStatusClasses(status) {
 }
 
 function MyReportsPage() {
+  const { t } = useTranslation()
   const { lang } = useParams()
   const { isAuthenticated, status } = useAuth()
   const [filters, setFilters] = useState(initialFilters)
@@ -120,8 +122,8 @@ function MyReportsPage() {
   return (
     <>
       <Seo
-        title="My Social 1 Â· My Reports"
-        description="Track the moderation status of the reports you have submitted."
+        title={t('pageSeo.myReportsTitle')}
+        description={t('pageSeo.myReportsDescription')}
       />
 
       <SocialLayout pageTitle="My Reports" activeKey="reports">

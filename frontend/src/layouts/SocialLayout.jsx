@@ -1,12 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { useQueryClient } from '@tanstack/react-query'
 import { getConversations, markConversationRead } from '../services/messagesService.js'
 import {
-  getNotifications,
   markAllNotificationsRead,
   markNotificationRead,
 } from '../services/notificationsService.js'
+import {
+  INBOX_SUMMARY_LIMIT,
+  invalidateConversations,
+  invalidateNotifications,
+  markNotificationsReadInCache,
+  useConversationSummaryQuery,
+  useInboxRealtime,
+  useNotificationSummaryQuery,
+} from '../hooks/queries/useInbox.js'
 import {
   deleteSearchHistory,
   getSearchHistory,
@@ -28,6 +37,7 @@ import UserAvatar from '../components/common/UserAvatar.jsx'
 import VerifiedBadge from '../components/common/VerifiedBadge.jsx'
 import ProfileDropdown from './ProfileDropdown.jsx'
 import { appEnvironmentLabel, isDemoEnvironment } from '../lib/appEnvironment.js'
+import { openConsentPreferences } from '../lib/cookieConsent.js'
 import {
   AboutIcon,
   AdsIcon,
@@ -55,6 +65,9 @@ import {
   UserIcon,
 } from './SocialLayoutIcons.jsx'
 import AiChatWidget from '../components/ai/AiChatWidget.jsx'
+import { getOpenDialogCount } from '../lib/dialogStack.js'
+import { useAccessibleDialog } from '../hooks/useAccessibleDialog.js'
+import DialogPanel from '../components/ui/DialogPanel.jsx'
 
 const supportedLangs = ['en', 'tr', 'de', 'es']
 const SEARCH_HISTORY_KEY = 'Nest-Social-recent-searches'
@@ -959,7 +972,7 @@ function MobileBottomBar({
 
   return (
     <nav
-      className={`fixed inset-x-0 bottom-0 z-40 h-[56px] max-h-[58px] border-t border-border bg-[rgb(var(--color-card)/0.96)] text-text px-1.5 py-1 backdrop-blur-lg transition-transform duration-300 md:hidden ${
+      className={`fixed inset-x-0 bottom-0 z-40 h-[56px] max-h-[58px] border-t border-border bg-[rgb(var(--rgb-card)/0.96)] text-text px-1.5 py-1 backdrop-blur-lg transition-transform duration-300 md:hidden ${
         forceDark ? 'dark' : ''
       } ${
         visible ? 'translate-y-0' : 'translate-y-full'
@@ -1083,8 +1096,16 @@ function MobileSearchOverlay({
   activeEntryKey,
   onEntryHover,
 }) {
+  const dialogRef = useAccessibleDialog({ onClose })
+
   return (
-    <div className="fixed inset-0 z-[75] flex h-[100dvh] flex-col bg-card md:hidden">
+    <div
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('common.search', { defaultValue: 'Search' })}
+      className="fixed inset-0 z-[75] flex h-[100dvh] flex-col bg-card md:hidden"
+    >
       <div className="flex items-center gap-3 border-b border-border px-4 py-2">
         <label className="flex h-11 flex-1 items-center gap-3 rounded-lg border border-border bg-secondary px-4" data-dropdown-shell="true">
           <span className="text-soft">
@@ -1196,6 +1217,7 @@ function SocialLayout({
   onMobileCreate = null,
   hideMobileCreateButton = false,
   forceMobileBottomBarDark = false,
+  hideAiLauncher = false,
 }) {
   const { lang } = useParams()
   const location = useLocation()
@@ -1208,12 +1230,6 @@ function SocialLayout({
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
   const [openDropdown, setOpenDropdown] = useState('')
   const [isBottomBarVisible, setIsBottomBarVisible] = useState(true)
-  const [messageUnreadCount, setMessageUnreadCount] = useState(0)
-  const [notificationUnreadCount, setNotificationUnreadCount] = useState(0)
-  const [messagePreviewItems, setMessagePreviewItems] = useState([])
-  const [notificationPreviewItems, setNotificationPreviewItems] = useState([])
-  const [isMessageDropdownLoading, setIsMessageDropdownLoading] = useState(false)
-  const [isNotificationDropdownLoading, setIsNotificationDropdownLoading] = useState(false)
   const [isMarkingMessagesRead, setIsMarkingMessagesRead] = useState(false)
   const [isMarkingNotificationsRead, setIsMarkingNotificationsRead] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
@@ -1333,70 +1349,20 @@ function SocialLayout({
     }
   }, [searchQuery])
 
-  const refreshMessageUnreadCount = useCallback(async ({ showLoader = false } = {}) => {
-    if (!isAuthenticated) {
-      setMessageUnreadCount(0)
-      setMessagePreviewItems([])
-      setIsMessageDropdownLoading(false)
-      return
-    }
+  // Unread badges and dropdown previews come from shared queries (see hooks/queries/useInbox.js).
+  const queryClient = useQueryClient()
+  const conversationSummary = useConversationSummaryQuery({ enabled: isAuthenticated })
+  const notificationSummary = useNotificationSummaryQuery({ enabled: isAuthenticated })
+  useInboxRealtime(isAuthenticated)
+  const messageUnreadCount = isAuthenticated ? conversationSummary.data?.unreadCount || 0 : 0
+  const notificationUnreadCount = isAuthenticated ? notificationSummary.data?.unreadCount || 0 : 0
+  const messagePreviewItems = isAuthenticated ? conversationSummary.data?.preview || [] : []
+  const notificationPreviewItems = isAuthenticated ? notificationSummary.data?.preview || [] : []
+  const isMessageDropdownLoading = isAuthenticated && conversationSummary.isPending && conversationSummary.isFetching
+  const isNotificationDropdownLoading =
+    isAuthenticated && notificationSummary.isPending && notificationSummary.isFetching
 
-    try {
-      if (showLoader) {
-        setIsMessageDropdownLoading(true)
-      }
-      const payload = await getConversations(100)
-      const conversations = payload.conversations || []
-      const totalUnread = (payload.conversations || []).reduce(
-        (sum, conversation) => sum + Number(conversation.unreadCount || 0),
-        0,
-      )
-
-      setMessageUnreadCount(totalUnread)
-      setMessagePreviewItems(conversations.slice(0, 4))
-    } catch {
-      setMessageUnreadCount((current) => current)
-      setMessagePreviewItems((current) => current)
-    } finally {
-      if (showLoader) {
-        setIsMessageDropdownLoading(false)
-      }
-    }
-  }, [isAuthenticated])
-
-  const refreshNotificationUnreadCount = useCallback(async ({ showLoader = false } = {}) => {
-    if (!isAuthenticated) {
-      setNotificationUnreadCount(0)
-      setNotificationPreviewItems([])
-      setIsNotificationDropdownLoading(false)
-      return
-    }
-
-    try {
-      if (showLoader) {
-        setIsNotificationDropdownLoading(true)
-      }
-      const payload = await getNotifications({ limit: 100 })
-      const notifications = (payload.notifications || []).filter(
-        (item) => item.type !== 'message' && (item.entityKind || '') !== 'message',
-      )
-      setNotificationUnreadCount(notifications.filter((item) => !item.readAt).length)
-      setNotificationPreviewItems(notifications.slice(0, 4))
-    } catch {
-      setNotificationUnreadCount((current) => current)
-      setNotificationPreviewItems((current) => current)
-    } finally {
-      if (showLoader) {
-        setIsNotificationDropdownLoading(false)
-      }
-    }
-  }, [isAuthenticated])
-
-  useEffect(() => {
-    refreshMessageUnreadCount()
-    refreshNotificationUnreadCount()
-  }, [location.pathname, refreshMessageUnreadCount, refreshNotificationUnreadCount, user?.id])
-
+  // Short pop-up for a newly arrived notification.
   useEffect(() => {
     if (!isAuthenticated) {
       return undefined
@@ -1404,12 +1370,7 @@ function SocialLayout({
 
     const socket = connectSocketClient()
 
-    function handleRealtimeMessageUpdate() {
-      refreshMessageUnreadCount()
-    }
-
-    function handleRealtimeNotificationUpdate(notification) {
-      refreshNotificationUnreadCount()
+    function handleIncomingNotification(notification) {
       if (notification && notification.title) {
         if (incomingNotificationTimerRef.current) {
           clearTimeout(incomingNotificationTimerRef.current)
@@ -1421,49 +1382,18 @@ function SocialLayout({
       }
     }
 
-    function handleSocketConnect() {
-      refreshMessageUnreadCount()
-      refreshNotificationUnreadCount()
-    }
-
-    function handleFocus() {
-      refreshMessageUnreadCount()
-      refreshNotificationUnreadCount()
-    }
-
-    function handleVisibilityChange() {
-      if (document.visibilityState === 'visible') {
-        refreshMessageUnreadCount()
-        refreshNotificationUnreadCount()
-      }
-    }
-
-    socket.on('connect', handleSocketConnect)
-    socket.on('new_message', handleRealtimeMessageUpdate)
-    socket.on('messages_read', handleRealtimeMessageUpdate)
-    socket.on('notification:new', handleRealtimeNotificationUpdate)
-    socket.on('notification:updated', handleRealtimeNotificationUpdate)
-    socket.on('notification:read', handleRealtimeNotificationUpdate)
-    socket.on('notification:read:all', handleRealtimeNotificationUpdate)
-    window.addEventListener('focus', handleFocus)
-    document.addEventListener('visibilitychange', handleVisibilityChange)
+    socket.on('notification:new', handleIncomingNotification)
+    socket.on('notification:updated', handleIncomingNotification)
 
     return () => {
       if (incomingNotificationTimerRef.current) {
         clearTimeout(incomingNotificationTimerRef.current)
       }
-      socket.off('connect', handleSocketConnect)
-      socket.off('new_message', handleRealtimeMessageUpdate)
-      socket.off('messages_read', handleRealtimeMessageUpdate)
-      socket.off('notification:new', handleRealtimeNotificationUpdate)
-      socket.off('notification:updated', handleRealtimeNotificationUpdate)
-      socket.off('notification:read', handleRealtimeNotificationUpdate)
-      socket.off('notification:read:all', handleRealtimeNotificationUpdate)
+      socket.off('notification:new', handleIncomingNotification)
+      socket.off('notification:updated', handleIncomingNotification)
       disconnectSocketClient()
-      window.removeEventListener('focus', handleFocus)
-      document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
-  }, [isAuthenticated, refreshMessageUnreadCount, refreshNotificationUnreadCount])
+  }, [isAuthenticated])
 
   useEffect(() => {
     setOpenDropdown('')
@@ -1526,7 +1456,8 @@ function SocialLayout({
     }
 
     function handleEscape(event) {
-      if (event.key === 'Escape') {
+      // An open dialog (mobile menu, search, a page modal) handles its own Escape.
+      if (event.key === 'Escape' && getOpenDialogCount() === 0) {
         setOpenDropdown('')
         setMobileSearchOpen(false)
         setMobileMenuOpen(false)
@@ -1618,7 +1549,7 @@ function SocialLayout({
     setIsMarkingMessagesRead(true)
 
     try {
-      const payload = await getConversations(100)
+      const payload = await getConversations(INBOX_SUMMARY_LIMIT)
       const unreadConversations = (payload.conversations || []).filter(
         (conversation) => Number(conversation.unreadCount || 0) > 0,
       )
@@ -1626,9 +1557,10 @@ function SocialLayout({
       await Promise.all(
         unreadConversations.map((conversation) => markConversationRead(conversation.id)),
       )
-
-      await refreshMessageUnreadCount()
+    } catch {
+      // The refresh below shows whatever was marked.
     } finally {
+      invalidateConversations(queryClient)
       setIsMarkingMessagesRead(false)
     }
   }
@@ -1641,9 +1573,12 @@ function SocialLayout({
     setIsMarkingNotificationsRead(true)
 
     try {
-      await markAllNotificationsRead()
-      await refreshNotificationUnreadCount()
+      const payload = await markAllNotificationsRead()
+      markNotificationsReadInCache(queryClient, 'all', payload?.readAt)
+    } catch {
+      // The refresh below shows the real state.
     } finally {
+      invalidateNotifications(queryClient)
       setIsMarkingNotificationsRead(false)
     }
   }
@@ -1658,11 +1593,11 @@ function SocialLayout({
       const nextValue = current === key ? '' : key
 
       if (nextValue === 'messages') {
-        refreshMessageUnreadCount({ showLoader: !messagePreviewItems.length })
+        invalidateConversations(queryClient)
       }
 
       if (nextValue === 'notifications') {
-        refreshNotificationUnreadCount({ showLoader: !notificationPreviewItems.length })
+        invalidateNotifications(queryClient)
       }
 
       return nextValue
@@ -1840,7 +1775,7 @@ function SocialLayout({
       }}
     >
       <header
-        className={`fixed inset-x-0 top-0 z-50 border-b border-border bg-[rgb(var(--color-card)/0.92)] backdrop-blur ${
+        className={`fixed inset-x-0 top-0 z-50 border-b border-border bg-[rgb(var(--rgb-card)/0.92)] backdrop-blur ${
           hideHeaderOnMobile ? 'hidden md:block' : ''
         }`}
       >
@@ -2095,15 +2030,10 @@ function SocialLayout({
                               onNavigate={() => {
                                 setOpenDropdown('')
                                 if (!notification.readAt) {
-                                  markNotificationRead(notification._id).catch(() => {})
-                                  setNotificationUnreadCount((count) => Math.max(0, count - 1))
-                                  setNotificationPreviewItems((prev) =>
-                                    prev.map((item) =>
-                                      item._id === notification._id
-                                        ? { ...item, readAt: new Date().toISOString() }
-                                        : item,
-                                    ),
+                                  markNotificationRead(notification._id).catch(() =>
+                                    invalidateNotifications(queryClient),
                                   )
+                                  markNotificationsReadInCache(queryClient, [notification._id])
                                 }
                               }}
                             />
@@ -2220,7 +2150,7 @@ function SocialLayout({
       {desktopSidebarMode === 'fixed' ? (
         <div className="hidden md:block">
           <aside
-            className="fixed left-0 top-14 z-40 flex h-[calc(100vh-56px)] flex-col border-r border-border bg-[rgb(var(--color-card)/0.94)] px-3 py-5 backdrop-blur"
+            className="fixed left-0 top-14 z-40 flex h-[calc(100vh-56px)] flex-col border-r border-border bg-[rgb(var(--rgb-card)/0.94)] px-3 py-5 backdrop-blur"
             style={{ width: 'var(--sidebar-width)' }}
           >
             {desktopSidebarContent || (
@@ -2308,6 +2238,13 @@ function SocialLayout({
                             {item.label}
                           </Link>
                         ))}
+                        <button
+                          type="button"
+                          onClick={openConsentPreferences}
+                          className="cursor-pointer transition hover:text-text"
+                        >
+                          {t('cookieConsent.footerLink')}
+                        </button>
                       </div>
                     </div>
                   ) : null}
@@ -2321,13 +2258,14 @@ function SocialLayout({
       <div className={`${desktopSidebarMode === 'drawer' ? 'block' : 'md:hidden'}`}>
         {mobileMenuOpen ? (
           <div className="fixed inset-0 z-[72] bg-black/45 backdrop-blur-sm">
-            <div className="h-full w-[280px] overflow-y-auto bg-card py-2 px-2 md:px-4 md:py-4 text-text shadow-2xl md:w-[240px]">
+            <DialogPanel onClose={() => (showMobileLanguageMenu ? setShowMobileLanguageMenu(false) : setMobileMenuOpen(false))} aria-label={pageTitle} className="h-full w-[280px] overflow-y-auto bg-card py-2 px-2 md:px-4 md:py-4 text-text shadow-2xl md:w-[240px]">
               <div className="mb-4 flex items-center justify-between">
                 <p className="text-sm font-semibold text-text">{pageTitle}</p>
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
                   className="grid size-10 place-items-center rounded-full border border-border text-text"
+                  aria-label={t('common.close')}
                 >
                   <CloseIcon />
                 </button>
@@ -2383,8 +2321,18 @@ function SocialLayout({
                     {item.label}
                   </Link>
                 ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false)
+                    openConsentPreferences()
+                  }}
+                  className="cursor-pointer"
+                >
+                  {t('cookieConsent.footerLink')}
+                </button>
               </div>
-            </div>
+            </DialogPanel>
           </div>
         ) : null}
       </div>
@@ -2437,8 +2385,10 @@ function SocialLayout({
           onClick={() => {
             const targetRoute = buildNotificationRoute(incomingNotification, lang)
             if (incomingNotification._id && !incomingNotification.readAt) {
-              markNotificationRead(incomingNotification._id).catch(() => {})
-              setNotificationUnreadCount((count) => Math.max(0, count - 1))
+              markNotificationRead(incomingNotification._id).catch(() =>
+                invalidateNotifications(queryClient),
+              )
+              markNotificationsReadInCache(queryClient, [incomingNotification._id])
             }
             setIncomingNotification(null)
             navigate(targetRoute)
@@ -2490,6 +2440,7 @@ function SocialLayout({
         isOpen={aiChatOpen}
         onToggle={() => setAiChatOpen((prev) => !prev)}
         onClose={() => setAiChatOpen(false)}
+        showLauncher={!hideAiLauncher}
       />
     </div>
   )

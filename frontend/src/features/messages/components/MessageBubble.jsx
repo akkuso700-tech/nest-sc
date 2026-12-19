@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo, useEffect } from 'react'
+import { useState, useRef, useMemo, useEffect, useLayoutEffect } from 'react'
 import AudioMessagePlayer from '../../../components/media/AudioMessagePlayer.jsx'
 import { LinkPreviewCard } from '../../../components/media/LinkPreviewCard.jsx'
 import MediaGallery from '../../posts/MediaGallery.jsx'
@@ -13,6 +13,7 @@ import {
   TrashIcon,
 } from '../../../pages/MessagesPageIcons.jsx'
 import { QUICK_REACTION_EMOJIS, renderFormattedMessageText } from '../utils/messagesHelpers.jsx'
+import { hasRoomAbove } from '../utils/popoverPlacement.js'
 
 export default function MessageBubble({
   message,
@@ -42,6 +43,8 @@ export default function MessageBubble({
   const messageId = message._id || message.id
   const [showHeartBurst, setShowHeartBurst] = useState(false)
   const [showReactionPicker, setShowReactionPicker] = useState(false)
+  const [reactionPickerBelow, setReactionPickerBelow] = useState(false)
+  const reactionPickerRef = useRef(null)
   const menuButtonRef = useRef(null)
   const [openUpwards, setOpenUpwards] = useState(false)
 
@@ -103,6 +106,14 @@ export default function MessageBubble({
     onToggleReaction?.(messageId, emoji)
   }
 
+  // The picker opens above the bubble; for the top message that would be clipped by the
+  // message list (under the chat header), so it opens below instead.
+  useLayoutEffect(() => {
+    const picker = reactionPickerRef.current
+    if (!showReactionPicker || !picker?.parentElement) return
+    setReactionPickerBelow(!hasRoomAbove(picker.parentElement, picker.offsetHeight + 8))
+  }, [showReactionPicker])
+
   useEffect(() => {
     if (!showReactionPicker) return
 
@@ -148,9 +159,10 @@ export default function MessageBubble({
           {/* Quick Reaction Emoji Picker Popup */}
           {showReactionPicker ? (
             <div
+              ref={reactionPickerRef}
               data-reaction-picker="true"
               onClick={(e) => e.stopPropagation()}
-              className={`absolute z-40 flex items-center gap-1 rounded-full border border-border bg-card/95 p-1 shadow-xl backdrop-blur-md transition-all -top-12 animate-in fade-in zoom-in-95 duration-150 max-w-[calc(100vw-40px)] ${
+              className={`absolute z-40 flex items-center gap-1 rounded-full border border-border bg-card/95 p-1 shadow-xl backdrop-blur-md transition-all ${reactionPickerBelow ? 'top-[calc(100%+8px)]' : '-top-12'} animate-in fade-in zoom-in-95 duration-150 max-w-[calc(100vw-40px)] ${
                 isMine ? 'right-0' : 'left-0'
               }`}
             >
@@ -266,7 +278,7 @@ export default function MessageBubble({
 
           <div
             className={`mt-2 flex items-center justify-end gap-2 text-[11px] ${
-              isMine ? 'text-[rgb(var(--color-text-inverse)/0.7)]' : 'text-soft'
+              isMine ? 'text-[rgb(var(--rgb-text-inverse)/0.7)]' : 'text-soft'
             }`}
           >
             <span>{formatClockTime(message.createdAt)}</span>

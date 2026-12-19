@@ -18,6 +18,7 @@ import {
 import { PhotoIcon } from './PostComposerIcons.jsx'
 import ShareMenuPopover from './ShareMenuPopover.jsx'
 import { renderHighlightedDraft } from './components/composer/ComposerHighlightedDraft.jsx'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 const ReplyComposer = lazy(() => import('./ReplyComposer.jsx'))
 const MediaGallery = lazy(() => import('./MediaGallery.jsx'))
 
@@ -406,18 +407,7 @@ function QuickCommentsPanel({
   const authorName = author?.name || getFullName(author)
   const [isMobileSheetVisible, setIsMobileSheetVisible] = useState(false)
 
-  useEffect(() => {
-    if (!open || typeof document === 'undefined') {
-      return undefined
-    }
-
-    const previousOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-
-    return () => {
-      document.body.style.overflow = previousOverflow
-    }
-  }, [open])
+  const dialogRef = useAccessibleDialog({ open, onClose })
 
   useEffect(() => {
     if (!isMobile || !open || typeof window === 'undefined') {
@@ -510,7 +500,7 @@ function QuickCommentsPanel({
                     : t('postDetail.addComment')
               }
               className="relative z-[1] block w-full resize-none bg-transparent px-3.5 py-2 font-sans text-sm leading-5 text-transparent outline-none placeholder:text-soft selection:bg-primary/25 disabled:cursor-not-allowed"
-              style={{ caretColor: 'rgb(var(--color-text))' }}
+              style={{ caretColor: 'rgb(var(--rgb-text))' }}
             />
           </div>
           <button
@@ -551,6 +541,10 @@ function QuickCommentsPanel({
   if (isMobile) {
     return createPortal(
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('common.comment')}
         className={`fixed inset-0 z-[90] flex flex-col bg-card transition-all duration-300 md:hidden ${
           isMobileSheetVisible ? 'translate-y-0 opacity-100' : 'translate-y-8 opacity-0'
         }`}
@@ -705,6 +699,10 @@ function QuickCommentsPanel({
       />
 
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('common.comment')}
         className="relative z-10 flex h-[min(99vh,860px)] w-full max-w-[720px] flex-col overflow-hidden rounded-lg border border-border bg-card shadow-[0_30px_90px_rgba(15,23,42,0.38)]"
         onClick={(event) => event.stopPropagation()}
       >

@@ -9,6 +9,7 @@ import { getConversations } from '../../services/messagesService.js'
 import UserAvatar from '../../components/common/UserAvatar.jsx'
 import { compressImageToFile, formatBytes } from '../../utils/imageUpload.js'
 import { MOBILE_VIEWPORT_QUERY, useMediaQuery } from '../../hooks/useMediaQuery.js'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 import { useUploadManager } from '../uploads/UploadManagerContext.jsx'
 import {
   CalendarIcon,
@@ -153,19 +154,6 @@ function PostComposer({
   }, [isExpanded, onExpandedChange])
 
   useEffect(() => {
-    if (!isOverlayComposer || typeof document === 'undefined') {
-      return undefined
-    }
-
-    const previousOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-
-    return () => {
-      document.body.style.overflow = previousOverflow
-    }
-  }, [isOverlayComposer])
-
-  useEffect(() => {
     if (!isExpanded || !openVideoOnExpand) {
       return
     }
@@ -265,24 +253,11 @@ function PostComposer({
     setIsExpanded(false)
   }, [draft, selectedFiles.length, title])
 
-  useEffect(() => {
-    if (!isDesktopModal || typeof document === 'undefined') {
-      return undefined
-    }
-
-    function handleKeyDown(event) {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        handleComposerOverlayClose()
-      }
-    }
-
-    document.addEventListener('keydown', handleKeyDown)
-
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [handleComposerOverlayClose, isDesktopModal])
+  useAccessibleDialog({
+    open: isOverlayComposer,
+    containerRef: composerRef,
+    onClose: () => (showDismissMenu ? setShowDismissMenu(false) : handleComposerOverlayClose()),
+  })
 
   useEffect(() => {
     if (!isExpanded) {
@@ -1160,6 +1135,11 @@ function PostComposer({
             isMobileFullscreen ? (
               <form
                 ref={composerRef}
+                role="dialog"
+                aria-modal="true"
+                aria-label={isStoryComposer
+                  ? t('composer.createStory', { defaultValue: 'Create story' })
+                  : t('composer.createPost', { defaultValue: 'Create content' })}
                 onSubmit={handleSubmit}
                 className="fixed inset-0 z-[9999] flex h-[100dvh] flex-col overflow-hidden bg-card text-text animate-[composer-sheet-in_0.24s_ease-out]"
               >
@@ -1342,12 +1322,13 @@ function PostComposer({
                   }
 
                   if (event.key === 'Escape') {
+                    if (tokenContext) event.preventDefault()
                     setTokenContext(null)
                   }
                 }}
                 placeholder={!draft ? t('home.postPrompt', { defaultValue: 'What would you like to share today?' }) : ''}
                 className="relative z-[1] w-full min-h-[140px] resize-none overflow-hidden border-0 bg-transparent p-0 font-sans text-base leading-7 text-transparent outline-none placeholder:text-soft focus:ring-0 selection:bg-primary/25"
-                style={{ caretColor: 'rgb(var(--color-text))' }}
+                style={{ caretColor: 'rgb(var(--rgb-text))' }}
               />
 
               <div className="flex items-center justify-end gap-1.5 pt-2">
@@ -1659,6 +1640,11 @@ function PostComposer({
           />
           <form
             ref={composerRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={isStoryComposer
+              ? t('composer.createStory', { defaultValue: 'Create story' })
+              : t('composer.createPost', { defaultValue: 'Create content' })}
             onSubmit={handleSubmit}
             className="relative z-10 flex max-h-[85vh] w-full max-w-[720px] flex-col overflow-hidden rounded-xl border border-border bg-card shadow-[0_30px_90px_rgba(15,23,42,0.38)] animate-[dropdown-pop_0.24s_ease-out]"
           >
@@ -1844,12 +1830,13 @@ function PostComposer({
                     }
 
                     if (event.key === 'Escape') {
+                      if (tokenContext) event.preventDefault()
                       setTokenContext(null)
                     }
                   }}
                   placeholder={!draft ? t('home.postPrompt', { defaultValue: 'What would you like to share today?' }) : ''}
                   className="relative z-[1] w-full min-h-[96px] resize-none overflow-hidden border-0 bg-transparent p-0 font-sans text-[15px] leading-7 text-transparent outline-none placeholder:text-soft focus:ring-0 selection:bg-primary/25"
-                  style={{ caretColor: 'rgb(var(--color-text))' }}
+                  style={{ caretColor: 'rgb(var(--rgb-text))' }}
                 />
 
                 <div className="flex items-center justify-end gap-1.5 pt-1.5">

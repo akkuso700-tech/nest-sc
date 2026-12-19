@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import UserAvatar from '../common/UserAvatar.jsx'
 import VerifiedBadge from '../common/VerifiedBadge.jsx'
 import { getFullName } from '../../utils/social.js'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 
 export default function IncomingCallModal({
   incomingCall,
@@ -9,6 +10,12 @@ export default function IncomingCallModal({
   onDecline,
 }) {
   const { t } = useTranslation()
+  // Escape must not decline a call by accident.
+  const dialogRef = useAccessibleDialog({
+    open: Boolean(incomingCall),
+    closeOnEscape: false,
+    focusContainer: true,
+  })
 
   if (!incomingCall) return null
 
@@ -17,7 +24,13 @@ export default function IncomingCallModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/60 backdrop-blur-sm animate-fade-in">
-      <div className="relative w-full max-w-sm rounded-[28px] border border-border bg-card p-6 shadow-2xl transition-all dark:shadow-black/60">
+      <div
+        ref={dialogRef}
+        role="alertdialog"
+        aria-modal="true"
+        aria-label={t(isVideo ? 'calling.incomingVideo' : 'calling.incomingVoice')}
+        className="relative w-full max-w-sm rounded-[28px] border border-border bg-card p-6 shadow-2xl transition-all dark:shadow-black/60"
+      >
         {/* Pulsing glow behind avatar */}
         <div className="relative mx-auto mb-4 flex size-28 items-center justify-center">
           <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary/20 opacity-75 duration-1000" />

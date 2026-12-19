@@ -94,7 +94,8 @@ const groupMembersSchema = z.object({
 
 const groupsFeedSchema = z.object({
   body: z.object({
-    groupIds: z.array(objectIdSchema).min(1).max(8),
+    // Every group the user is in (the groups sidebar lists up to 30 joined and 30 managed).
+    groupIds: z.array(objectIdSchema).min(1).max(100),
   }),
   params: z.object({}).default({}),
   query: z.object({

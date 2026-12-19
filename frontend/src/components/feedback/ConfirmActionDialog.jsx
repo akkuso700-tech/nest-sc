@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 
 function ConfirmActionDialog({
   open,
@@ -17,6 +18,9 @@ function ConfirmActionDialog({
   onConfirm,
 }) {
   const [reason, setReason] = useState(defaultReason)
+  const titleId = useId()
+  const handleCancel = onCancel || onClose || (() => {})
+  const dialogRef = useAccessibleDialog({ open, onClose: isProcessing ? undefined : handleCancel })
 
   useEffect(() => {
     if (open) {
@@ -29,24 +33,24 @@ function ConfirmActionDialog({
   }
 
   const isDanger = confirmTone === 'danger'
-  const handleCancel = onCancel || onClose || (() => {})
 
   return (
     <div className="fixed inset-0 z-[90] bg-slate-950/55 backdrop-blur-sm" onClick={handleCancel} role="presentation">
       <div className="flex min-h-full items-center justify-center p-4">
         <div
           className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_26px_80px_rgba(15,23,42,0.22)] sm:p-6"
+          ref={dialogRef}
           onClick={(event) => event.stopPropagation()}
           role="dialog"
           aria-modal="true"
-          aria-labelledby="confirm-action-title"
+          aria-labelledby={titleId}
         >
           <div className="flex items-start gap-3">
             <span className={`mt-0.5 inline-flex size-9 shrink-0 items-center justify-center rounded-full ${isDanger ? 'bg-rose-50 text-rose-600' : 'bg-zinc-100 text-zinc-700'}`}>
               {isDanger ? '!' : '?'}
             </span>
             <div>
-              <h2 id="confirm-action-title" className="text-lg font-semibold text-zinc-950">{title}</h2>
+              <h2 id={titleId} className="text-lg font-semibold text-zinc-950">{title}</h2>
               <p className="mt-1 text-sm leading-6 text-zinc-500">{description}</p>
             </div>
           </div>

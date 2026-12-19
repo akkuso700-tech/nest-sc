@@ -5,6 +5,8 @@ import { HelmetProvider } from 'react-helmet-async'
 import { QueryClientProvider } from '@tanstack/react-query'
 import App from './App.jsx'
 import { queryClient } from './lib/queryClient.js'
+import { bindQueryCacheToAuth } from './lib/queryAuthSync.js'
+import { useAuthStore } from './store/useAuthStore.ts'
 import { AuthProvider } from './store/AuthContext.jsx'
 import { ThemeProvider } from './store/ThemeContext.jsx'
 import { UploadManagerProvider } from './features/uploads/UploadManagerContext.jsx'
@@ -18,6 +20,7 @@ import {
 } from './lib/clientErrorReporter.js'
 
 startWebVitalsReporting()
+bindQueryCacheToAuth(useAuthStore, queryClient)
 
 const rootElement = document.getElementById('root')
 const root = createRoot(rootElement)

@@ -2,22 +2,22 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --color-bg: 241, 247, 255;
-  --color-text: 15 23 42;
-  --color-card: 255 255 255;
-  --color-border: 226 232 240;
-  --color-border-soft: 241 245 249;
-  --color-border-strong: 203 213 225;
-  --color-muted: 100 116 139;
-  --color-text-soft: 148 163 184;
-  --color-text-inverse: 255 255 255;
-  --color-primary: 37 99 235;
-  --color-primary-hover: 29 78 216;
-  --color-accent: 79 70 229;
-  --color-nav-active: 236 242 250;
-  --color-nav-hover: 236 242 250;
-  --color-secondary: 236 242 250;
-  --color-secondary-hover: 226 232 240;
+  --rgb-bg: 241 247 255;
+  --rgb-text: 15 23 42;
+  --rgb-card: 255 255 255;
+  --rgb-border: 226 232 240;
+  --rgb-border-soft: 241 245 249;
+  --rgb-border-strong: 203 213 225;
+  --rgb-muted: 100 116 139;
+  --rgb-text-soft: 148 163 184;
+  --rgb-text-inverse: 255 255 255;
+  --rgb-primary: 37 99 235;
+  --rgb-primary-hover: 29 78 216;
+  --rgb-accent: 79 70 229;
+  --rgb-nav-active: 236 242 250;
+  --rgb-nav-hover: 236 242 250;
+  --rgb-secondary: 236 242 250;
+  --rgb-secondary-hover: 226 232 240;
   --font-size-xs: 0.75rem;
   --line-height-xs: 1rem;
   --font-size-sm: 0.875rem;
@@ -39,22 +39,22 @@
 }
 
 .dark {
-  --color-bg: 2 6 23;
-  --color-text: 241 245 249;
-  --color-card: 15 23 42;
-  --color-border: 51 65 85;
-  --color-border-soft: 30 41 59;
-  --color-border-strong: 71 85 105;
-  --color-muted: 148 163 184;
-  --color-text-soft: 100 116 139;
-  --color-text-inverse: 255 255 255;
-  --color-primary: 59 130 246;
-  --color-primary-hover: 96 165 250;
-  --color-accent: 129 140 248;
-  --color-nav-active: 25 33 52;
-  --color-nav-hover: 25 33 52;
-  --color-secondary: 30 41 59;
-  --color-secondary-hover: 51 65 85;
+  --rgb-bg: 2 6 23;
+  --rgb-text: 241 245 249;
+  --rgb-card: 15 23 42;
+  --rgb-border: 51 65 85;
+  --rgb-border-soft: 30 41 59;
+  --rgb-border-strong: 71 85 105;
+  --rgb-muted: 148 163 184;
+  --rgb-text-soft: 100 116 139;
+  --rgb-text-inverse: 255 255 255;
+  --rgb-primary: 59 130 246;
+  --rgb-primary-hover: 96 165 250;
+  --rgb-accent: 129 140 248;
+  --rgb-nav-active: 25 33 52;
+  --rgb-nav-hover: 25 33 52;
+  --rgb-secondary: 30 41 59;
+  --rgb-secondary-hover: 51 65 85;
 }
 
 @theme {
@@ -75,100 +75,31 @@
   --text-2xl--line-height: var(--line-height-2xl);
 }
 
-@utility bg-bg {
-  background-color: rgb(var(--color-bg));
-}
-
-@utility text-text {
-  color: rgb(var(--color-text));
-}
-
-@utility bg-text {
-  background-color: rgb(var(--color-text));
-}
-
-@utility bg-card {
-  background-color: rgb(var(--color-card));
-}
-
-@utility border-card {
-  border-color: rgb(var(--color-card));
-}
-
-@utility border-border {
-  border-color: rgb(var(--color-border));
-}
-
-@utility border-border-soft {
-  border-color: rgb(var(--color-border-soft));
-}
-
-@utility border-border-strong {
-  border-color: rgb(var(--color-border-strong));
-}
-
-@utility divide-border {
-  & > :not(:last-child) {
-    border-color: rgb(var(--color-border));
-  }
-}
-
-@utility divide-border-soft {
-  & > :not(:last-child) {
-    border-color: rgb(var(--color-border-soft));
-  }
-}
-
-@utility text-muted {
-  color: rgb(var(--color-muted));
-}
-
-@utility text-soft {
-  color: rgb(var(--color-text-soft));
-}
-
-@utility text-inverse {
-  color: rgb(var(--color-text-inverse));
-}
-
-@utility text-text-inverse {
-  color: rgb(var(--color-text-inverse));
-}
-
-@utility bg-primary {
-  background-color: rgb(var(--color-primary));
-}
-
-@utility bg-primary-hover {
-  background-color: rgb(var(--color-primary-hover));
-}
-
-@utility text-primary {
-  color: rgb(var(--color-primary));
-}
-
-@utility text-accent {
-  color: rgb(var(--color-accent));
-}
-
-@utility bg-accent {
-  background-color: rgb(var(--color-accent));
-}
-
-@utility bg-nav-active {
-  background-color: rgb(var(--color-nav-active));
-}
-
-@utility bg-nav-hover {
-  background-color: rgb(var(--color-nav-hover));
-}
-
-@utility bg-secondary {
-  background-color: rgb(var(--color-secondary));
-}
-
-@utility bg-secondary-hover {
-  background-color: rgb(var(--color-secondary-hover));
+/*
+ * Raw RGB channels live in --rgb-* (switched by .dark). The @theme inline block
+ * below registers them as Tailwind colors so opacity modifiers such as
+ * bg-primary/10 or border-border/60 are generated.
+ */
+@theme inline {
+  --color-bg: rgb(var(--rgb-bg));
+  --color-text: rgb(var(--rgb-text));
+  --color-card: rgb(var(--rgb-card));
+  --color-border: rgb(var(--rgb-border));
+  --color-border-soft: rgb(var(--rgb-border-soft));
+  --color-border-strong: rgb(var(--rgb-border-strong));
+  --color-muted: rgb(var(--rgb-muted));
+  --color-text-soft: rgb(var(--rgb-text-soft));
+  --color-text-inverse: rgb(var(--rgb-text-inverse));
+  --color-primary: rgb(var(--rgb-primary));
+  --color-primary-hover: rgb(var(--rgb-primary-hover));
+  --color-accent: rgb(var(--rgb-accent));
+  --color-nav-active: rgb(var(--rgb-nav-active));
+  --color-nav-hover: rgb(var(--rgb-nav-hover));
+  --color-secondary: rgb(var(--rgb-secondary));
+  --color-secondary-hover: rgb(var(--rgb-secondary-hover));
+  /* Short aliases kept for existing text-soft / text-inverse classes. */
+  --color-soft: rgb(var(--rgb-text-soft));
+  --color-inverse: rgb(var(--rgb-text-inverse));
 }
 
 @utility text-md {
@@ -204,8 +135,8 @@ html.dark {
 body {
   margin: 0;
   min-width: 320px;
-  background-color: rgb(var(--color-bg));
-  color: rgb(var(--color-text));
+  background-color: rgb(var(--rgb-bg));
+  color: rgb(var(--rgb-text));
   transition:
     background-color 0.2s ease,
     color 0.2s ease,
@@ -221,7 +152,23 @@ a {
   text-decoration: none;
 }
 
-
+/*
+ * Keyboard focus indicator. Many controls use `outline-none`, which left keyboard
+ * users with no visible focus. This rule is unlayered so it outranks Tailwind
+ * utilities, and it only matches :focus-visible, so mouse and touch clicks do not
+ * show it. Text-entry fields keep their own focus border styles and caret, and
+ * containers focused from script (tabindex="-1") are left alone.
+ */
+:focus-visible:not(
+    input:not([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]),
+    textarea,
+    select,
+    [contenteditable]:not([contenteditable="false"]),
+    [tabindex="-1"]
+  ) {
+  outline: 2px solid rgb(var(--rgb-primary));
+  outline-offset: 2px;
+}
 
 #root {
   min-height: 100vh;

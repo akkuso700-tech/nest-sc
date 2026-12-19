@@ -1,7 +1,5 @@
 import { create } from 'zustand'
 import { apiRequest, clearAuthTokens, onSessionExpired, refreshSession } from '../lib/apiClient.js'
-import { clearGroupsSidebarCache } from '../features/groups/sidebarCache.js'
-import { clearClientLoopFeedCache } from '../features/loop/loopFeedCache.js'
 import { disconnectSocketClient } from '../services/socketClient.js'
 import type { User } from '../types'
 
@@ -202,12 +200,6 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   logout: async () => {
-    try {
-      clearGroupsSidebarCache()
-    } catch {}
-    try {
-      clearClientLoopFeedCache()
-    } catch {}
     try {
       disconnectSocketClient(true)
     } catch {}

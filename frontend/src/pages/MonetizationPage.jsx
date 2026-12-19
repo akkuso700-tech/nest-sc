@@ -1,10 +1,11 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import SocialLayout from '../layouts/SocialLayout.jsx'
 import Seo from '../components/seo/Seo.jsx'
 import ActionToast from '../components/feedback/ActionToast.jsx'
 import { useAuth } from '../store/AuthContext.jsx'
+import { createRequestTracker } from '../lib/requestTracker.js'
 import {
   getMonetizationStatus,
   applyForMonetization,
@@ -30,53 +31,75 @@ export function MonetizationPage() {
   const [isSubmittingPayout, setIsSubmittingPayout] = useState(false)
   const [toast, setToast] = useState({ message: '', tone: 'success' })
   const [forceDashboardPreview, setForceDashboardPreview] = useState(false)
+  const [loadError, setLoadError] = useState('')
+  // Sample earnings added in the preview stay in the browser (never sent to the server).
+  const [previewBonus, setPreviewBonus] = useState(0)
+  const userId = user?.id || user?._id || ''
+
+  // Overlapping loads (user switch, retry, refresh after a payout) must not let an
+  // older answer overwrite a newer one, or show the previous user's data.
+  const statusRequests = useRef(null)
+  const dashboardRequests = useRef(null)
+  if (!statusRequests.current) statusRequests.current = createRequestTracker()
+  if (!dashboardRequests.current) dashboardRequests.current = createRequestTracker()
 
   const showToast = (message, tone = 'success') => {
     setToast({ message, tone })
   }
 
   const loadData = useCallback(async () => {
-    if (!isAuthenticated) {
+    const isCurrentStatus = statusRequests.current.begin()
+    const isCurrentDashboard = dashboardRequests.current.begin()
+
+    // Signed out (or the user is not known yet): show nothing from a previous session.
+    if (!isAuthenticated || !userId) {
+      setStatusData(null)
+      setDashboardData(null)
+      setLoadError('')
       setIsLoading(false)
       return
     }
 
+    setIsLoading(true)
+    setLoadError('')
     try {
-      setIsLoading(true)
       const res = await getMonetizationStatus()
+      if (!isCurrentStatus()) return
       const data = res?.data || {}
       setStatusData(data)
 
       if (data.isApproved || data.status === 'approved') {
         const dashRes = await getCreatorDashboard()
-        setDashboardData(dashRes?.data || null)
+        if (isCurrentDashboard()) setDashboardData(dashRes?.data || null)
+      } else if (isCurrentDashboard()) {
+        setDashboardData(null)
       }
-    } catch {
-      // Offline / fallback demo data if backend is starting or offline
-      setStatusData({
-        status: 'not_enrolled',
-        isApproved: false,
-        isEligible: false,
-        criteria: {
-          followers: { current: 0, target: 100, met: false },
-          views30d: { current: 0, target: 1000, met: false },
-          accountAge: { current: 0, target: 14, met: false },
-          emailVerified: { met: true },
-          goodStanding: { met: true },
-          verifiedProfile: {
-            met: Boolean(user?.verification?.status === 'approved' || user?.role === 'admin'),
-            status: user?.verification?.status || 'none',
-          },
-        },
-      })
+    } catch (err) {
+      // Show the failure instead of made-up "not eligible" data.
+      if (isCurrentStatus()) {
+        setStatusData(null)
+        setLoadError(err?.message || 'error')
+      }
     } finally {
-      setIsLoading(false)
+      if (isCurrentStatus()) setIsLoading(false)
     }
-  }, [isAuthenticated, user])
+  }, [isAuthenticated, userId])
 
   useEffect(() => {
     loadData()
+    const statusTracker = statusRequests.current
+    const dashboardTracker = dashboardRequests.current
+    return () => {
+      statusTracker.invalidate()
+      dashboardTracker.invalidate()
+    }
   }, [loadData])
+
+  async function refreshDashboard() {
+    const isCurrent = dashboardRequests.current.begin()
+    const dashRes = await getCreatorDashboard()
+    if (isCurrent()) setDashboardData(dashRes?.data || null)
+  }
 
   const handleApply = async (statement) => {
     try {
@@ -105,36 +128,31 @@ export function MonetizationPage() {
         res?.message ||
           t('creatorStudio.payoutModal.successMsg', 'Para çekim talebiniz işleme alındı.'),
       )
-      const dashRes = await getCreatorDashboard()
-      setDashboardData(dashRes?.data || null)
     } catch (err) {
       showToast(err?.message || 'Para çekim talebi oluşturulamadı.', 'danger')
       throw err
     } finally {
       setIsSubmittingPayout(false)
     }
+    // The request went through; a failed refresh must not report it as failed.
+    refreshDashboard().catch(() => {})
   }
 
+  const isRealCreator = Boolean(statusData?.isApproved) || statusData?.status === 'approved'
+  const isPreview = forceDashboardPreview && !isRealCreator
+
   const handleSimulateEarning = async () => {
+    if (isPreview) {
+      setPreviewBonus((amount) => amount + 150)
+      showToast('Örnek ₺150 kazanç simülasyon olarak eklendi.')
+      return
+    }
     try {
       await simulateEarning({ type: 'loop_reward', amount: 150 })
       showToast('₺150 Loop video izlenme ödülü cüzdanınıza eklendi!')
-      const dashRes = await getCreatorDashboard()
-      setDashboardData(dashRes?.data || null)
-    } catch {
-      // Fallback local update for preview
-      setDashboardData((prev) => {
-        const oldWallet = prev?.wallet || { balance: 0, lifetimeEarnings: 0 }
-        return {
-          ...prev,
-          wallet: {
-            ...oldWallet,
-            balance: (oldWallet.balance || 0) + 150,
-            lifetimeEarnings: (oldWallet.lifetimeEarnings || 0) + 150,
-          },
-        }
-      })
-      showToast('Örnek ₺150 kazanç simülasyon olarak eklendi.')
+      await refreshDashboard()
+    } catch (err) {
+      showToast(err?.message || t('creatorStudio.loadError.title'), 'danger')
     }
   }
 
@@ -156,9 +174,9 @@ export function MonetizationPage() {
   // Demo dashboard veri şablonu (gerçek veri henüz yoksa preview için)
   const effectiveDashboardData = dashboardData || {
     wallet: {
-      balance: 1450,
+      balance: 1450 + previewBonus,
       pendingBalance: 250,
-      lifetimeEarnings: 5800,
+      lifetimeEarnings: 5800 + previewBonus,
       currency: 'TRY',
       defaultPayoutAccount: {
         fullName: `${user?.firstName || ''} ${user?.lastName || ''}`.trim() || 'İçerik Üreticisi',
@@ -239,6 +257,21 @@ export function MonetizationPage() {
                 <div className="h-28 rounded-none border-x-0 sm:border-x sm:rounded-md bg-card border border-border" />
               </div>
             </div>
+          ) : loadError && !forceDashboardPreview ? (
+            <div
+              role="alert"
+              className="rounded-none border-x-0 sm:border-x sm:rounded-md border border-border bg-card p-6 text-center"
+            >
+              <p className="text-base font-semibold text-text">{t('creatorStudio.loadError.title')}</p>
+              <p className="mt-1 text-sm text-muted">{t('creatorStudio.loadError.body')}</p>
+              <button
+                type="button"
+                onClick={loadData}
+                className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-inverse hover:bg-primary-hover cursor-pointer"
+              >
+                {t('creatorStudio.loadError.retry')}
+              </button>
+            </div>
           ) : !isAuthenticated && !forceDashboardPreview ? (
             <GuestCreatorLandingView
               onSwitchToDemo={() => setForceDashboardPreview(true)}
@@ -278,7 +311,9 @@ export function MonetizationPage() {
 
               <CreatorDashboardView
                 dashboardData={effectiveDashboardData}
-                onSimulateEarning={handleSimulateEarning}
+                onSimulateEarning={
+                  isPreview || dashboardData?.simulationEnabled ? handleSimulateEarning : undefined
+                }
                 onRequestPayout={handleRequestPayout}
                 isSubmittingPayout={isSubmittingPayout}
               />

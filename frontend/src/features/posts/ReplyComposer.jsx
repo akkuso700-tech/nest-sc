@@ -110,7 +110,7 @@ function ReplyComposer({
             disabled={disabled || isSubmitting}
             placeholder={placeholder}
             className="relative z-[1] max-h-[170px] min-h-[68px] w-full resize-none bg-transparent px-1 pt-1 pb-1.5 pr-9 font-sans text-sm leading-5 text-transparent outline-none placeholder:text-soft selection:bg-primary/25 disabled:cursor-not-allowed"
-            style={{ caretColor: 'rgb(var(--color-text))' }}
+            style={{ caretColor: 'rgb(var(--rgb-text))' }}
           />
           {commentPreview ? (
             <div className="relative mt-2 h-16 w-16 overflow-hidden rounded-xl border border-border bg-secondary">

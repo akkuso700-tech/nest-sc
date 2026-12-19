@@ -1,6 +1,8 @@
 import { getAvatarByKey } from '../../services/anonymousService.js'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 
 export function SentRequestModal({ sentRequestModal, onClose, t }) {
+  const dialogRef = useAccessibleDialog({ open: Boolean(sentRequestModal), onClose })
   if (!sentRequestModal) return null
 
   return (
@@ -12,6 +14,7 @@ export function SentRequestModal({ sentRequestModal, onClose, t }) {
     >
       <div
         className="relative w-full max-w-sm overflow-hidden rounded-md border border-border bg-card p-5 sm:p-6 text-text shadow-2xl text-center animate-in zoom-in-95 duration-150"
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
       >
@@ -72,6 +75,7 @@ export function SentRequestModal({ sentRequestModal, onClose, t }) {
 }
 
 export function ChatAcceptedModal({ chatAcceptedModal, onClose, onEnterChat, t }) {
+  const dialogRef = useAccessibleDialog({ open: Boolean(chatAcceptedModal), onClose })
   if (!chatAcceptedModal) return null
 
   return (
@@ -83,6 +87,7 @@ export function ChatAcceptedModal({ chatAcceptedModal, onClose, onEnterChat, t }
     >
       <div
         className="relative w-full max-w-sm overflow-hidden rounded-md border border-border bg-card p-5 sm:p-6 text-text shadow-2xl text-center animate-in zoom-in-95 duration-150"
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
       >
@@ -171,6 +176,7 @@ export function RevealConfirmModal({
   onConfirmReveal,
   t,
 }) {
+  const dialogRef = useAccessibleDialog({ open: Boolean(revealConfirmModal && activeDirectSession), onClose })
   if (!revealConfirmModal || !activeDirectSession) return null
 
   return (
@@ -182,6 +188,7 @@ export function RevealConfirmModal({
     >
       <div
         className="relative w-full max-w-sm overflow-hidden rounded-md border border-border bg-card p-5 sm:p-6 text-text shadow-2xl text-center animate-in zoom-in-95 duration-150"
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
       >
@@ -309,12 +316,14 @@ export function RevealConfirmModal({
 }
 
 export function ExitConfirmModal({ show, onClose, onConfirm, t }) {
+  const dialogRef = useAccessibleDialog({ open: Boolean(show), onClose })
   if (!show) return null
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
       <div
         className="relative w-full max-w-sm overflow-hidden rounded-md border border-border bg-card p-5 sm:p-6 text-text shadow-2xl"
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
       >

@@ -113,6 +113,8 @@ export default function ContactPage() {
   const [formError, setFormError] = useState('')
 
   const isTr = lang === 'tr'
+  // Page copy not (yet) in i18n resources: pick the visitor's language, English as fallback.
+  const pickCopy = (copy) => copy[lang] ?? copy.en
 
   const heroBadge = t('contactPage.badge', {
     defaultValue: isTr ? 'Nest Social • İletişim & Destek Merkezi' : 'Nest Social • Support & Help Center',
@@ -242,7 +244,7 @@ export default function ContactPage() {
             className="flex items-center gap-2 text-left transition hover:text-text cursor-pointer"
           >
             <span className="size-1.5 rounded-full bg-primary" />
-            <span>{isTr ? 'Giriş & Genel Bakış' : 'Overview'}</span>
+            <span>{pickCopy({ tr: 'Giriş & Genel Bakış', en: 'Overview', de: 'Überblick', es: 'Resumen' })}</span>
           </button>
           <button
             type="button"
@@ -250,7 +252,7 @@ export default function ContactPage() {
             className="flex items-center gap-2 text-left transition hover:text-text cursor-pointer"
           >
             <span className="size-1.5 rounded-full bg-primary" />
-            <span>{isTr ? 'Mesaj Gönderme Formu' : 'Send a Message'}</span>
+            <span>{pickCopy({ tr: 'Mesaj Gönderme Formu', en: 'Send a Message', de: 'Nachricht senden', es: 'Enviar un mensaje' })}</span>
           </button>
           <button
             type="button"
@@ -258,13 +260,13 @@ export default function ContactPage() {
             className="flex items-center gap-2 text-left transition hover:text-text cursor-pointer"
           >
             <span className="size-1.5 rounded-full bg-primary" />
-            <span>{isTr ? 'Sıkça Sorulan Sorular' : 'Support FAQ'}</span>
+            <span>{pickCopy({ tr: 'Sıkça Sorulan Sorular', en: 'Support FAQ', de: 'Support-FAQ', es: 'Preguntas frecuentes de soporte' })}</span>
           </button>
         </nav>
 
         <div className="mt-4 border-t border-border-soft pt-3">
           <p className="text-[11px] text-muted">
-            {isTr ? 'Merkezi e-posta adresi:' : 'Central email address:'}
+            {pickCopy({ tr: 'Merkezi e-posta adresi:', en: 'Central email address:', de: 'Zentrale E-Mail-Adresse:', es: 'Correo electrónico principal:' })}
           </p>
           <a
             href="mailto:info@nest-sc.com"
@@ -297,15 +299,15 @@ export default function ContactPage() {
 
       {/* About Us Cross-link */}
       <div className="rounded-lg border border-border bg-card p-4 text-xs shadow-sm">
-        <p className="font-semibold text-text">{isTr ? 'Nest Social Manifestosu' : 'Our Manifesto'}</p>
+        <p className="font-semibold text-text">{pickCopy({ tr: 'Nest Social Manifestosu', en: 'Our Manifesto', de: 'Unser Manifest', es: 'Nuestro manifiesto' })}</p>
         <p className="mt-1 text-muted">
-          {isTr ? 'Gizlilik ilkelerimizi ve vizyonumuzu Hakkımızda sayfasında keşfedin.' : 'Learn more about our vision on the About page.'}
+          {pickCopy({ tr: 'Gizlilik ilkelerimizi ve vizyonumuzu Hakkımızda sayfasında keşfedin.', en: 'Learn more about our vision on the About page.', de: 'Mehr über unsere Vision erfährst du auf der Über-uns-Seite.', es: 'Descubre más sobre nuestra visión en la página Acerca de.' })}
         </p>
         <Link
           to={`/${lang}/about`}
           className="mt-3 inline-flex items-center gap-1.5 font-semibold text-primary hover:underline"
         >
-          <span>{isTr ? 'Hakkımızda Sayfasına Git' : 'Visit About Page'}</span>
+          <span>{pickCopy({ tr: 'Hakkımızda Sayfasına Git', en: 'Visit About Page', de: 'Zur Über-uns-Seite', es: 'Ir a Acerca de' })}</span>
           <ArrowRightIcon className="size-3" />
         </Link>
       </div>
@@ -353,7 +355,7 @@ export default function ContactPage() {
                   className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold !text-white transition hover:bg-primary-hover w-full sm:w-auto cursor-pointer"
                 >
                   <SendIcon />
-                  <span>{isTr ? 'Mesaj Formunu Aç' : 'Write a Message'}</span>
+                  <span>{pickCopy({ tr: 'Mesaj Formunu Aç', en: 'Write a Message', de: 'Nachricht schreiben', es: 'Escribir un mensaje' })}</span>
                 </button>
 
                 <a
@@ -538,9 +540,7 @@ export default function ContactPage() {
                     </button>
 
                     <p className="text-[11px] text-muted">
-                      {isTr
-                        ? 'Mesajınız doğrudan destek panelimize aktarılacaktır.'
-                        : 'Your message will be sent directly to our support queue.'}
+                      {pickCopy({ tr: 'Mesajınız doğrudan destek panelimize aktarılacaktır.', en: 'Your message will be sent directly to our support queue.', de: 'Deine Nachricht geht direkt an unser Support-Team.', es: 'Tu mensaje llegará directamente a nuestro equipo de soporte.' })}
                     </p>
                   </div>
                 </form>

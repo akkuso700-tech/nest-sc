@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 import { useTranslation } from 'react-i18next'
 import { getAvatarByKey } from '../../services/anonymousService.js'
 
@@ -12,6 +13,7 @@ export function RoomJoinApprovalModal({
   const { t } = useTranslation()
   const [processingId, setProcessingId] = useState(null)
 
+  const dialogRef = useAccessibleDialog({ open: Boolean(isOpen && room), onClose })
   if (!isOpen || !room) return null
 
   const pendingRequests = Array.isArray(room.pendingRequests) ? room.pendingRequests : []
@@ -28,7 +30,13 @@ export function RoomJoinApprovalModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-150">
-      <div className="relative w-full max-w-md overflow-hidden rounded-xl border border-border bg-card p-5 text-text shadow-2xl">
+      <div
+        className="relative w-full max-w-md overflow-hidden rounded-xl border border-border bg-card p-5 text-text shadow-2xl"
+        ref={dialogRef}
+        role="dialog"
+        aria-label={room?.name}
+        aria-modal="true"
+      >
         {/* Header */}
         <div className="flex items-center justify-between pb-3.5 border-b border-border">
           <div className="flex items-center gap-2.5 min-w-0">

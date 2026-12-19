@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { useQueryClient } from '@tanstack/react-query'
 import Seo from '../../components/seo/Seo.jsx'
 import UserAvatar from '../../components/common/UserAvatar.jsx'
 import VerifiedBadge from '../../components/common/VerifiedBadge.jsx'
@@ -16,13 +17,13 @@ import {
   buildShareTargets,
 } from '../../utils/postShare.js'
 import { MOBILE_VIEWPORT_QUERY, useMediaQuery } from '../../hooks/useMediaQuery.js'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 import ShareMenuPopover from './ShareMenuPopover.jsx'
 import PostLikesModal from './PostLikesModal.jsx'
 import PostInsightsModal from './PostInsightsModal.jsx'
 import {
   createComment,
   deleteComment,
-  getPostDetail,
   toggleCommentLike,
   togglePostLike,
   togglePostSave,
@@ -32,9 +33,14 @@ import {
 import { SparklesIcon } from '../../layouts/SocialLayoutIcons.jsx'
 
 const PostAiSummaryCard = lazy(() => import('./components/PostAiSummaryCard.jsx'))
-import { getConversations } from '../../services/messagesService.js'
-import { getNotifications } from '../../services/notificationsService.js'
-import { connectSocketClient, disconnectSocketClient } from '../../services/socketClient.js'
+import {
+  useConversationSummaryQuery,
+  useInboxRealtime,
+  useNotificationSummaryQuery,
+} from '../../hooks/queries/useInbox.js'
+import { postDetailSetter, usePostDetailLiveQuery } from '../../hooks/queries/usePostDetail.js'
+
+const NO_COMMENTS = []
 import { formatRelativeTime, getFullName } from '../../utils/social.js'
 import { useAuth } from '../../store/AuthContext.jsx'
 
@@ -458,7 +464,22 @@ function PostDetailModal() {
   const touchStartXRef = useRef(null)
   const mobileShareMenuRef = useRef(null)
   const desktopShareMenuRef = useRef(null)
-  const [detailState, setDetailState] = useState({ post: null, comments: [], viewer: null, isLoading: true, error: '' })
+  const queryClient = useQueryClient()
+  const detailQuery = usePostDetailLiveQuery(postId)
+  const detailData = detailQuery.data
+  const detailLoadFailed = detailQuery.isError && !detailData
+  const detailErrorMessage = detailQuery.error?.message
+  const detailState = useMemo(
+    () => ({
+      post: detailData?.post || null,
+      comments: detailData?.comments || NO_COMMENTS,
+      viewer: detailData?.viewer || null,
+      isLoading: detailQuery.isLoading,
+      error: detailLoadFailed ? detailErrorMessage || t('postDetail.loadError') : '',
+    }),
+    [detailData, detailErrorMessage, detailLoadFailed, detailQuery.isLoading, t],
+  )
+  const setDetailState = useMemo(() => postDetailSetter(queryClient, postId), [postId, queryClient])
   const [commentDraft, setCommentDraft] = useState('')
   const [replyTargetId, setReplyTargetId] = useState(null)
   const [editingCommentId, setEditingCommentId] = useState(null)
@@ -472,8 +493,6 @@ function PostDetailModal() {
   const [zoomLevel, setZoomLevel] = useState(1)
   const [isExpandedText, setIsExpandedText] = useState(false)
   const [isMobileDescriptionExpanded, setIsMobileDescriptionExpanded] = useState(false)
-  const [messageUnreadCount, setMessageUnreadCount] = useState(0)
-  const [notificationUnreadCount, setNotificationUnreadCount] = useState(0)
   const [isReportOpen, setIsReportOpen] = useState(false)
   const [isCurrentMediaUnavailable, setIsCurrentMediaUnavailable] = useState(false)
   const [currentMediaCandidateIndex, setCurrentMediaCandidateIndex] = useState(0)
@@ -540,26 +559,10 @@ function PostDetailModal() {
   }, [location.state?.mediaIndex, searchParams])
 
   useEffect(() => {
-    const previousOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
     return () => {
-      document.body.style.overflow = previousOverflow
       if (commentPreview?.url?.startsWith('blob:')) URL.revokeObjectURL(commentPreview.url)
     }
   }, [commentPreview])
-
-  useEffect(() => {
-    if (!isMobileCommentsOpen || typeof document === 'undefined') {
-      return undefined
-    }
-
-    const previousOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-
-    return () => {
-      document.body.style.overflow = previousOverflow
-    }
-  }, [isMobileCommentsOpen])
 
   useEffect(() => {
     function handlePointerDown(event) {
@@ -572,95 +575,12 @@ function PostDetailModal() {
     return () => document.removeEventListener('pointerdown', handlePointerDown)
   }, [])
 
-  useEffect(() => {
-    let cancelled = false
-
-    async function loadDetail() {
-      setDetailState((current) => ({ ...current, isLoading: true, error: '' }))
-      try {
-        const payload = await getPostDetail(postId)
-        if (!cancelled) {
-          setDetailState({ post: payload.post, comments: payload.comments, viewer: payload.viewer, isLoading: false, error: '' })
-        }
-      } catch (error) {
-        if (!cancelled) {
-          setDetailState({
-            post: null,
-            comments: [],
-            viewer: null,
-            isLoading: false,
-            error: error.message || t('postDetail.loadError'),
-          })
-        }
-      }
-    }
-
-    loadDetail()
-    return () => {
-      cancelled = true
-    }
-  }, [postId, t])
-
-  useEffect(() => {
-    if (!isAuthenticated) {
-      setMessageUnreadCount(0)
-      setNotificationUnreadCount(0)
-      return undefined
-    }
-
-    let cancelled = false
-
-    async function refreshCounts() {
-      try {
-        const [conversationsPayload, notificationsPayload] = await Promise.all([
-          getConversations(100),
-          getNotifications({ limit: 100 }),
-        ])
-
-        if (cancelled) {
-          return
-        }
-
-        setMessageUnreadCount(
-          (conversationsPayload.conversations || []).reduce(
-            (sum, conversation) => sum + Number(conversation.unreadCount || 0),
-            0,
-          ),
-        )
-        setNotificationUnreadCount(
-          (notificationsPayload.notifications || []).filter((item) => !item.readAt).length,
-        )
-      } catch {
-        if (!cancelled) {
-          setMessageUnreadCount((current) => current)
-          setNotificationUnreadCount((current) => current)
-        }
-      }
-    }
-
-    const socket = connectSocketClient()
-
-    function handleRealtimeCounts() {
-      refreshCounts()
-    }
-
-    refreshCounts()
-    socket.on('new_message', handleRealtimeCounts)
-    socket.on('messages_read', handleRealtimeCounts)
-    socket.on('notification:new', handleRealtimeCounts)
-    socket.on('notification:read', handleRealtimeCounts)
-    socket.on('notification:read:all', handleRealtimeCounts)
-
-    return () => {
-      cancelled = true
-      socket.off('new_message', handleRealtimeCounts)
-      socket.off('messages_read', handleRealtimeCounts)
-      socket.off('notification:new', handleRealtimeCounts)
-      socket.off('notification:read', handleRealtimeCounts)
-      socket.off('notification:read:all', handleRealtimeCounts)
-      disconnectSocketClient()
-    }
-  }, [isAuthenticated])
+  // Same shared, live-updated badge data as the site header.
+  const conversationSummary = useConversationSummaryQuery({ enabled: isAuthenticated })
+  const notificationSummary = useNotificationSummaryQuery({ enabled: isAuthenticated })
+  useInboxRealtime(isAuthenticated)
+  const messageUnreadCount = isAuthenticated ? conversationSummary.data?.unreadCount || 0 : 0
+  const notificationUnreadCount = isAuthenticated ? notificationSummary.data?.unreadCount || 0 : 0
 
   useEffect(() => {
     function handlePointerDown(event) {
@@ -696,22 +616,10 @@ function PostDetailModal() {
     }
   }, [toast])
 
-  useEffect(() => {
-    if (!isMobileCommentsOpen || typeof window === 'undefined') {
-      return undefined
-    }
-
-    function handleEscape(event) {
-      if (event.key === 'Escape') {
-        setIsMobileCommentsOpen(false)
-      }
-    }
-
-    window.addEventListener('keydown', handleEscape)
-    return () => {
-      window.removeEventListener('keydown', handleEscape)
-    }
-  }, [isMobileCommentsOpen])
+  const mobileCommentsDialogRef = useAccessibleDialog({
+    open: isMobileCommentsOpen,
+    onClose: () => setIsMobileCommentsOpen(false),
+  })
 
   useEffect(() => {
     const mediaCount = detailState.post?.media?.length || 0
@@ -913,6 +821,8 @@ function PostDetailModal() {
       window.removeEventListener('keydown', handleKeyDown)
     }
   }, [changeMedia, hasMultipleMedia])
+
+  const detailDialogRef = useAccessibleDialog({ onClose: () => handleClose() })
 
   function handleClose() {
     const openedFromFeed = Boolean(
@@ -1134,7 +1044,13 @@ function PostDetailModal() {
         description={seoDescription}
         structuredData={seoStructuredData}
       />
-      <div className="fixed inset-0 z-[80] bg-zinc-950 text-zinc-100">
+      <div
+        ref={detailDialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={post?.title || t('postDetail.fallbackTitle')}
+        className="fixed inset-0 z-[80] bg-zinc-950 text-zinc-100"
+      >
         <div className="flex h-full flex-col xl:flex-row">
           <section className="relative flex min-h-[44vh] flex-1 items-center justify-center overflow-hidden bg-zinc-950 xl:min-h-0">
             {currentMediaUrl && currentMedia?.type !== 'video' ? (
@@ -1720,7 +1636,13 @@ function PostDetailModal() {
           </aside>
 
           {isMobileCommentsOpen ? (
-            <div className="fixed inset-0 z-[85] flex flex-col bg-card md:hidden">
+            <div
+              ref={mobileCommentsDialogRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label={t('common.comments', { defaultValue: 'Comments' })}
+              className="fixed inset-0 z-[85] flex flex-col bg-card md:hidden"
+            >
               <div className="flex h-14 shrink-0 items-center justify-between border-b border-border px-3">
                 <div className="flex min-w-0 items-center gap-1.5">
                   <InlineActionButton

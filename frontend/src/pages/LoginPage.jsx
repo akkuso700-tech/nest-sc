@@ -270,8 +270,8 @@ function LoginPage() {
   return (
     <>
       <Seo
-        title="My Social 1 - Login"
-        description="Iki adimli uye girisi, kullanici kontrolu ve sifre adimi ile guvenli oturum acma deneyimi."
+        title={t('pageSeo.loginTitle')}
+        description={t('pageSeo.loginDescription')}
       />
 
       <AuthShell

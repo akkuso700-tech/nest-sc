@@ -1,7 +1,11 @@
+import { useTranslation } from 'react-i18next'
 import { resolveMediaUrl } from '../../utils/media.js'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 
 function ProfileImageLightbox({ open, imageUrl, title, onClose }) {
+  const { t } = useTranslation()
   const resolvedImageUrl = resolveMediaUrl(imageUrl)
+  const dialogRef = useAccessibleDialog({ open: Boolean(open && resolvedImageUrl), onClose })
 
   if (!open || !resolvedImageUrl) {
     return null
@@ -9,6 +13,10 @@ function ProfileImageLightbox({ open, imageUrl, title, onClose }) {
 
   return (
     <div
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
       className="fixed inset-0 z-[90] flex items-center justify-center bg-black/88 p-4 backdrop-blur-sm"
       onClick={onClose}
     >
@@ -16,6 +24,7 @@ function ProfileImageLightbox({ open, imageUrl, title, onClose }) {
         type="button"
         onClick={onClose}
         className="absolute right-4 top-4 grid size-11 place-items-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
+        aria-label={t('common.close')}
       >
         X
       </button>

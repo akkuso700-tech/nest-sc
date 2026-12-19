@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { resolveMediaUrl } from '../../../utils/media.js'
+import { useAccessibleDialog } from '../../../hooks/useAccessibleDialog.js'
 import { CloseIcon, DownloadIcon, ChevronIcon } from '../../../pages/MessagesPageIcons.jsx'
 
 export default function MediaLightbox({ items = [], activeIndex = 0, onClose, onNavigate, t }) {
@@ -12,11 +13,6 @@ export default function MediaLightbox({ items = [], activeIndex = 0, onClose, on
 
   useEffect(() => {
     function handleKeyDown(event) {
-      if (event.key === 'Escape') {
-        onClose()
-        return
-      }
-
       if (items.length <= 1) {
         return
       }
@@ -35,7 +31,9 @@ export default function MediaLightbox({ items = [], activeIndex = 0, onClose, on
     return () => {
       document.removeEventListener('keydown', handleKeyDown)
     }
-  }, [items.length, onClose, onNavigate])
+  }, [items.length, onNavigate])
+
+  const dialogRef = useAccessibleDialog({ open: Boolean(activeMedia?.url), onClose })
 
   if (!activeMedia?.url) {
     return null
@@ -46,7 +44,14 @@ export default function MediaLightbox({ items = [], activeIndex = 0, onClose, on
   const activeCounterLabel = `${activeIndex + 1} / ${items.length}`
 
   return (
-    <div className="fixed inset-0 z-[110] bg-black/88 px-4 py-4 backdrop-blur-sm" onClick={onClose}>
+    <div
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label={activeCounterLabel}
+      className="fixed inset-0 z-[110] bg-black/88 px-4 py-4 backdrop-blur-sm"
+      onClick={onClose}
+    >
       <div className="absolute inset-x-4 top-4 flex items-center justify-between gap-3">
         <div className="rounded-full bg-white/12 px-3 py-2 text-sm font-medium text-white">
           {activeCounterLabel}

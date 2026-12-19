@@ -70,13 +70,26 @@ const API_REQUEST_TIMEOUT_MS = Number.isFinite(configuredRequestTimeoutMs)
   : 10000
 const API_RETRY_DELAY_MS = 350
 
-const ACCESS_TOKEN_STORAGE_KEY = 'nest_access_token'
-const ACCESS_TOKEN_EXP_STORAGE_KEY = 'nest_access_token_exp'
-const REFRESH_TOKEN_STORAGE_KEY = 'nest_refresh_token'
+// Auth tokens are kept in memory only. The session survives page reloads through
+// the backend's httpOnly accessToken/refreshToken cookies (sent with
+// credentials: 'include'), which page scripts cannot read. Earlier builds
+// persisted both tokens in localStorage; those copies are removed on load so a
+// leaked script (XSS, third-party tag) cannot lift a long-lived refresh token.
+const LEGACY_TOKEN_STORAGE_KEYS = ['nest_access_token', 'nest_access_token_exp', 'nest_refresh_token']
+
+function purgeLegacyStoredTokens() {
+  if (typeof window === 'undefined') return
+  try {
+    LEGACY_TOKEN_STORAGE_KEYS.forEach((key) => window.localStorage?.removeItem(key))
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+purgeLegacyStoredTokens()
 
 let memoryAccessToken = null
 let memoryAccessTokenExp = 0
-let memoryRefreshToken = null
 let refreshPromise = null
 const sessionExpiredListeners = new Set()
 
@@ -102,24 +115,7 @@ function parseJwtExpMs(token) {
 }
 
 export function getAccessToken() {
-  if (memoryAccessToken) {
-    return memoryAccessToken
-  }
-  if (typeof window === 'undefined') {
-    return null
-  }
-  try {
-    const stored = window.localStorage?.getItem(ACCESS_TOKEN_STORAGE_KEY)
-    const storedExp = Number(window.localStorage?.getItem(ACCESS_TOKEN_EXP_STORAGE_KEY) || 0)
-    if (stored) {
-      memoryAccessToken = stored
-      memoryAccessTokenExp = storedExp || parseJwtExpMs(stored)
-      return stored
-    }
-  } catch {
-    // Ignore storage errors
-  }
-  return null
+  return memoryAccessToken
 }
 
 export function isAccessTokenExpired(skewMs = 10000) {
@@ -136,81 +132,21 @@ export function setAccessToken(token, expiresInMs = 0) {
     clearAccessToken()
     return
   }
-  const expMs =
+  memoryAccessToken = normalized
+  memoryAccessTokenExp =
     Number(expiresInMs) > 0
       ? Date.now() + Number(expiresInMs)
       : parseJwtExpMs(normalized)
-  memoryAccessToken = normalized
-  memoryAccessTokenExp = expMs
-  if (typeof window !== 'undefined') {
-    try {
-      window.localStorage?.setItem(ACCESS_TOKEN_STORAGE_KEY, normalized)
-      if (expMs > 0) {
-        window.localStorage?.setItem(ACCESS_TOKEN_EXP_STORAGE_KEY, String(expMs))
-      }
-    } catch {
-      // Ignore storage errors
-    }
-  }
 }
 
 export function clearAccessToken() {
   memoryAccessToken = null
   memoryAccessTokenExp = 0
-  if (typeof window !== 'undefined') {
-    try {
-      window.localStorage?.removeItem(ACCESS_TOKEN_STORAGE_KEY)
-      window.localStorage?.removeItem(ACCESS_TOKEN_EXP_STORAGE_KEY)
-    } catch {
-      // Ignore storage errors
-    }
-  }
-}
-
-export function getRefreshToken() {
-  if (memoryRefreshToken) {
-    return memoryRefreshToken
-  }
-  if (typeof window === 'undefined') {
-    return null
-  }
-  try {
-    const stored = window.localStorage?.getItem(REFRESH_TOKEN_STORAGE_KEY)
-    if (stored) {
-      memoryRefreshToken = stored
-      return stored
-    }
-  } catch {
-    // Ignore storage errors
-  }
-  return null
-}
-
-export function setRefreshToken(token) {
-  const normalized = typeof token === 'string' ? token.trim() : ''
-  if (!normalized) {
-    return
-  }
-  memoryRefreshToken = normalized
-  if (typeof window !== 'undefined') {
-    try {
-      window.localStorage?.setItem(REFRESH_TOKEN_STORAGE_KEY, normalized)
-    } catch {
-      // Ignore storage errors
-    }
-  }
 }
 
 export function clearAuthTokens() {
   clearAccessToken()
-  memoryRefreshToken = null
-  if (typeof window !== 'undefined') {
-    try {
-      window.localStorage?.removeItem(REFRESH_TOKEN_STORAGE_KEY)
-    } catch {
-      // Ignore storage errors
-    }
-  }
+  purgeLegacyStoredTokens()
 }
 
 function captureAuthTokensFromPayload(payload) {
@@ -218,9 +154,8 @@ function captureAuthTokensFromPayload(payload) {
   if (typeof payload.accessToken === 'string' && payload.accessToken.trim()) {
     setAccessToken(payload.accessToken, payload.expiresInMs)
   }
-  if (typeof payload.refreshToken === 'string' && payload.refreshToken.trim()) {
-    setRefreshToken(payload.refreshToken)
-  }
+  // payload.refreshToken is deliberately ignored: the refresh token only travels
+  // in the httpOnly cookie.
 }
 
 export function onSessionExpired(callback) {
@@ -328,7 +263,11 @@ async function fetchWithApiFallback(path, options = {}, config = {}) {
   let lastResponse = null
   const method = String(options.method || 'GET').toUpperCase()
   const retryEnabled = config.retry ?? isIdempotentMethod(method)
-  const maxAttempts = retryEnabled ? 3 : 2
+  // Non-idempotent requests (POST/PUT/PATCH/DELETE) are sent at most once: after a
+  // timeout or network failure the server may already have applied them, so a
+  // resend could create duplicate posts, messages or payments. They still move to
+  // the next base URL when a candidate answers with HTML/404 (route not served).
+  const maxAttempts = retryEnabled ? 3 : 1
   const timeoutMs = Math.min(
     Math.max(Number(config.timeoutMs) || API_REQUEST_TIMEOUT_MS, 100),
     60000,
@@ -361,7 +300,7 @@ async function fetchWithApiFallback(path, options = {}, config = {}) {
         }
       } catch (error) {
         lastError = timedSignal.signal.reason || error
-        if (options.signal?.aborted) throw lastError
+        if (options.signal?.aborted || !retryEnabled) throw lastError
       } finally {
         timedSignal.cleanup()
       }
@@ -374,6 +313,24 @@ async function fetchWithApiFallback(path, options = {}, config = {}) {
 
   if (lastResponse) return lastResponse
   throw lastError || new Error('API request failed.')
+}
+
+// Kept here rather than in i18n resources so this module stays free of React/i18next
+// (it is also imported by Node tests). The page language comes from <html lang>,
+// which the Seo component sets per route.
+const NETWORK_ERROR_MESSAGES = {
+  tr: 'Sunucuya bağlanılamadı. Lütfen internet bağlantınızı veya sunucu durumunu kontrol edin.',
+  en: 'Could not reach the server. Please check your internet connection and try again.',
+  de: 'Der Server ist nicht erreichbar. Bitte prüfe deine Internetverbindung und versuche es erneut.',
+  es: 'No se pudo conectar con el servidor. Comprueba tu conexión a internet e inténtalo de nuevo.',
+}
+
+function getNetworkErrorMessage() {
+  const lang =
+    typeof document !== 'undefined'
+      ? String(document.documentElement?.lang || '').toLowerCase().split('-')[0]
+      : ''
+  return NETWORK_ERROR_MESSAGES[lang] || NETWORK_ERROR_MESSAGES.en
 }
 
 export class ApiError extends Error {
@@ -398,7 +355,7 @@ async function parseResponse(response) {
 
 async function refreshSession() {
   if (!refreshPromise) {
-    const storedRefreshToken = getRefreshToken()
+    // The refresh token is read by the backend from its httpOnly cookie.
     refreshPromise = fetchWithApiFallback(
       '/auth/refresh',
       {
@@ -409,9 +366,7 @@ async function refreshSession() {
           Accept: 'application/json',
           'Cache-Control': 'no-cache',
           Pragma: 'no-cache',
-          ...(storedRefreshToken ? { 'Content-Type': 'application/json' } : {}),
         },
-        ...(storedRefreshToken ? { body: JSON.stringify({ refreshToken: storedRefreshToken }) } : {}),
       },
       { retry: false, timeoutMs: 8000 },
     ).then(async (response) => {
@@ -462,13 +417,7 @@ export async function apiRequest(path, options = {}, config = {}) {
   }
 
   const accessToken = getAccessToken()
-  let requestBody = options.body
-  if (path === '/auth/logout' && !requestBody) {
-    const storedRefreshToken = getRefreshToken()
-    if (storedRefreshToken) {
-      requestBody = JSON.stringify({ refreshToken: storedRefreshToken })
-    }
-  }
+  const requestBody = options.body
 
   let response
   try {
@@ -496,8 +445,7 @@ export async function apiRequest(path, options = {}, config = {}) {
       error?.code === 'API_TIMEOUT'
     )
     if (isNetwork) {
-      const friendlyMessage = 'Sunucuya bağlanılamadı. Lütfen internet bağlantınızı veya sunucu durumunu kontrol edin.'
-      const apiErr = new ApiError(friendlyMessage, error?.status || 0, null, true)
+      const apiErr = new ApiError(getNetworkErrorMessage(), error?.status || 0, null, true)
       if (error?.code) apiErr.code = error.code
       throw apiErr
     }

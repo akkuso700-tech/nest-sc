@@ -23,7 +23,7 @@ function SimpleInfoPage({ pageKey, title, description }) {
   return (
     <>
       <Seo
-        title={`My Social 1 · ${translatedTitle}`}
+        title={`${translatedTitle} · Nest Social`}
         description={paragraphs[0] || description}
       />
 

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import UserAvatar from '../common/UserAvatar.jsx'
 import { getFullName } from '../../utils/social.js'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 
 const GROUP_NAME_MAX_LENGTH = 30
 
@@ -12,6 +13,10 @@ function CreateGroupModal({ open, onClose, user, onCreate }) {
   const [privacyMenuOpen, setPrivacyMenuOpen] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
+  const dialogRef = useAccessibleDialog({
+    open,
+    onClose: () => (privacyMenuOpen ? setPrivacyMenuOpen(false) : onClose?.()),
+  })
 
   const privacyOptions = [
     { value: 'public', label: t('groups.privacyPublic') },
@@ -57,6 +62,10 @@ function CreateGroupModal({ open, onClose, user, onCreate }) {
   return (
     <div className="fixed inset-0 z-[95] bg-black/55 p-4 backdrop-blur-sm">
       <form
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('groups.createGroup')}
         onSubmit={handleCreate}
         className="mx-auto mt-10 w-full max-w-md rounded-[24px] border border-border bg-card p-5 shadow-2xl"
       >

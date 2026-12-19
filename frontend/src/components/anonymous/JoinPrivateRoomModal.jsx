@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 import { useTranslation } from 'react-i18next'
 import { joinPrivateAnonymousRoom } from '../../services/anonymousService.js'
 
@@ -8,6 +9,7 @@ export function JoinPrivateRoomModal({ isOpen, onClose, onRoomJoined }) {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
 
+  const dialogRef = useAccessibleDialog({ open: Boolean(isOpen), onClose: isSubmitting ? undefined : onClose })
   if (!isOpen) return null
 
   async function handleSubmit(e) {
@@ -36,7 +38,13 @@ export function JoinPrivateRoomModal({ isOpen, onClose, onRoomJoined }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-150">
-      <div className="relative w-full max-w-sm overflow-hidden rounded-md border border-border bg-card p-6 text-text shadow-2xl">
+      <div
+        className="relative w-full max-w-sm overflow-hidden rounded-md border border-border bg-card p-6 text-text shadow-2xl"
+        ref={dialogRef}
+        role="dialog"
+        aria-label={t('lounge.joinPrivate.title', { defaultValue: 'Gizli Odaya Katıl' })}
+        aria-modal="true"
+      >
         <div className="flex items-center justify-between pb-3.5 border-b border-border">
           <div className="flex items-center gap-2">
             <span className="text-2xl">🔑</span>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import SocialLayout from '../layouts/SocialLayout.jsx'
@@ -7,29 +8,12 @@ import Seo from '../components/seo/Seo.jsx'
 import PostCard from '../features/posts/PostCard.jsx'
 import CreateGroupModal from '../components/groups/CreateGroupModal.jsx'
 import GroupsSidebar from '../components/groups/GroupsSidebar.jsx'
-import { getGroupsSidebarCache, setGroupsSidebarCache } from '../features/groups/sidebarCache.js'
+import { groupQueryKeys, useGroupsSidebarQuery } from '../hooks/queries/useGroupsQueries.js'
+import { appendUniquePosts, buildGroupFeedRequest } from '../lib/groupCards.js'
 import { useAuth } from '../store/AuthContext.jsx'
-import { getGroupsFeed, getGroupsSidebar, createGroup, joinGroup } from '../services/groupsService.js'
+import { getGroupsFeed, createGroup, joinGroup } from '../services/groupsService.js'
 
-const GROUP_POSTS_CACHE_TTL_MS = 30 * 1000
-const groupPostsCache = new Map()
-
-function clearGroupPostsCache() {
-  groupPostsCache.clear()
-}
-
-function mapGroupCard(group) {
-  return {
-    id: group.id,
-    slug: group.slug,
-    name: group.name,
-    privacy: group.privacy || 'public',
-    isViewerMember: Boolean(group.isViewerMember),
-    members: `${group?.stats?.memberCount || 0} uye`,
-    avatar: `${group.name || 'G'}`.slice(0, 2).toUpperCase(),
-    coverImageUrl: group.coverImageUrl || '',
-  }
-}
+const EMPTY_SIDEBAR = { managed: [], joined: [], suggested: [] }
 
 function GroupListItem({ group, to = '' }) {
   const content = (
@@ -50,11 +34,12 @@ export default function GroupsPage() {
   const location = useLocation()
   const navigate = useNavigate()
   const { isAuthenticated, status, user } = useAuth()
-  const [sidebarState, setSidebarState] = useState(getGroupsSidebarCache())
-  const [isSidebarReady, setIsSidebarReady] = useState(() => {
-    const cached = getGroupsSidebarCache()
-    return Boolean(cached.managed?.length || cached.joined?.length || cached.suggested?.length)
-  })
+  // Group lists and feed pages come from React Query (cached per signed-in user).
+  const queryClient = useQueryClient()
+  const sidebarQuery = useGroupsSidebarQuery({ enabled: status !== 'loading' && isAuthenticated })
+  const sidebarState = sidebarQuery.data || EMPTY_SIDEBAR
+  const isSidebarReady = !isAuthenticated || !sidebarQuery.isPending
+  const clearGroupPostsCache = () => queryClient.removeQueries({ queryKey: groupQueryKeys.feed().slice(0, 2) })
   const [feedState, setFeedState] = useState({ posts: [], isLoading: true, error: '' })
   const [isCreateGroupModalOpen, setIsCreateGroupModalOpen] = useState(false)
   const [mobileTab, setMobileTab] = useState('0')
@@ -68,44 +53,6 @@ export default function GroupsPage() {
   const isMobileJoinedTab = mobileTab === '3'
   const showMobileGroupList = isMobileManagedTab || isMobileJoinedTab
   const mobileGroupList = isMobileManagedTab ? sidebarState.managed : sidebarState.joined
-
-  useEffect(() => {
-    if (status === 'loading') return undefined
-    if (!isAuthenticated) {
-      setIsSidebarReady(true)
-      setFeedState({ posts: [], isLoading: false, error: '' })
-      setIsLoadingMore(false)
-      setHasMore(false)
-      return undefined
-    }
-    if (showMobileGroupList) {
-      setFeedState((current) => ({ ...current, isLoading: false, error: '' }))
-      setIsLoadingMore(false)
-      setHasMore(false)
-      return undefined
-    }
-    let cancelled = false
-    ;(async () => {
-      try {
-        const payload = await getGroupsSidebar({ limit: 30 })
-        if (cancelled) return
-        const nextSidebarState = {
-          managed: (payload.managed || []).map(mapGroupCard),
-          joined: (payload.joined || []).map(mapGroupCard),
-          suggested: (payload.suggested || [])
-            .filter((group) => group?.id && group?.slug && (group?.stats?.memberCount || 0) >= 0)
-            .map(mapGroupCard),
-        }
-        setGroupsSidebarCache(nextSidebarState)
-        setSidebarState(nextSidebarState)
-      } catch {
-        if (!cancelled) setSidebarState(getGroupsSidebarCache())
-      } finally {
-        if (!cancelled) setIsSidebarReady(true)
-      }
-    })()
-    return () => { cancelled = true }
-  }, [isAuthenticated, showMobileGroupList, status])
 
   useEffect(() => {
     setPage(1)
@@ -148,44 +95,25 @@ export default function GroupsPage() {
             ? sidebarState.suggested.filter((group) => group.privacy !== 'private' || group.isViewerMember)
             : [...sidebarState.joined, ...sidebarState.managed]
         })()
-        if (!sourceGroups.length) {
-          setFeedState({ posts: [], isLoading: false, error: '' })
-          setHasMore(false)
-          return
-        }
-        const maxGroupsPerBatch = 2
-        const pageSizePerGroup = 4
-        const currentOffset = (page - 1) * pageSizePerGroup
-        const scopedGroups = sourceGroups.slice(0, maxGroupsPerBatch)
-        const scopedGroupIds = scopedGroups.map((group) => group.id).filter(Boolean)
-
-        if (!scopedGroupIds.length) {
+        const request = buildGroupFeedRequest(sourceGroups, page)
+        if (!request) {
           setFeedState({ posts: [], isLoading: false, error: '' })
           setHasMore(false)
           return
         }
 
-        const cacheKey = `${scopedGroupIds.join(',')}:${currentOffset}:${pageSizePerGroup * scopedGroupIds.length}`
-        const cached = groupPostsCache.get(cacheKey)
-        const now = Date.now()
+        const { groupIds, limit, offset } = request
+        const payload = await queryClient.fetchQuery({
+          queryKey: groupQueryKeys.feed().slice(0, 2).concat({ groupIds, offset, limit }),
+          queryFn: () => getGroupsFeed({ groupIds }, { limit, offset }),
+          staleTime: 30 * 1000,
+        })
 
-        let payload
-        if (cached && now - cached.createdAt < GROUP_POSTS_CACHE_TTL_MS) {
-          payload = cached.payload
-        } else {
-          payload = await getGroupsFeed(
-            { groupIds: scopedGroupIds },
-            { limit: pageSizePerGroup * scopedGroupIds.length, offset: currentOffset },
-          )
-          groupPostsCache.set(cacheKey, { payload, createdAt: now })
-        }
-
-        const merged = (payload?.posts || [])
-          .sort((left, right) => new Date(right.createdAt || 0) - new Date(left.createdAt || 0))
+        const nextPosts = payload?.posts || []
         if (cancelled) return
         setHasMore(Boolean(payload?.pagination?.hasMore))
         setFeedState((current) => ({
-          posts: page === 1 ? merged : [...current.posts, ...merged],
+          posts: page === 1 ? nextPosts : appendUniquePosts(current.posts, nextPosts),
           isLoading: false,
           error: '',
         }))
@@ -198,7 +126,7 @@ export default function GroupsPage() {
       }
     })()
     return () => { cancelled = true }
-  }, [isAuthenticated, isSidebarReady, sidebarState.joined, sidebarState.managed, sidebarState.suggested, activeListMode, page, mobileTab, showMobileGroupList, status, t])
+  }, [isAuthenticated, isSidebarReady, queryClient, sidebarState.joined, sidebarState.managed, sidebarState.suggested, activeListMode, page, mobileTab, showMobileGroupList, status, t])
 
   if (status !== 'loading' && !isAuthenticated) {
     return <Navigate to={`/${lang}/login`} replace />

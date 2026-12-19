@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import UserAvatar from '../../components/common/UserAvatar.jsx'
 import { resolveMediaUrl } from '../../utils/media.js'
 import { PhotoIcon, VideoIcon } from './PostComposerIcons.jsx'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 
 function PostEditModal({
   open,
@@ -19,6 +20,7 @@ function PostEditModal({
 }) {
   const imageInputRef = useRef(null)
   const videoInputRef = useRef(null)
+  const dialogRef = useAccessibleDialog({ open, onClose: isSubmitting ? undefined : onClose })
 
   if (!open) {
     return null
@@ -26,7 +28,13 @@ function PostEditModal({
 
   return (
     <div className="fixed inset-0 z-[120] bg-black/55 p-4 backdrop-blur-sm">
-      <div className="mx-auto flex h-[92vh] w-full max-w-[860px] flex-col overflow-hidden rounded-2xl border border-border bg-card text-text shadow-2xl">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('postDetail.edit')}
+        className="mx-auto flex h-[92vh] w-full max-w-[860px] flex-col overflow-hidden rounded-2xl border border-border bg-card text-text shadow-2xl"
+      >
         <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
           <div className="flex items-center gap-3">
             <UserAvatar

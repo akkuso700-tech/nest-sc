@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useAdaptiveVideoSource } from '../../../hooks/useAdaptiveVideoSource.js'
+import { useAccessibleDialog } from '../../../hooks/useAccessibleDialog.js'
 import { prefetchHlsVideo } from '../../../utils/hlsPreload.js'
 import { resolveMediaUrl } from '../../../utils/media.js'
 
@@ -54,6 +55,8 @@ export default function PostCardLightbox({ items, activeIndex, onClose, onChange
     preloadImage.src = nextImageUrl
   }, [activeIndex, items])
 
+  const dialogRef = useAccessibleDialog({ open: Boolean(item), onClose })
+
   if (!item) {
     return null
   }
@@ -61,7 +64,14 @@ export default function PostCardLightbox({ items, activeIndex, onClose, onChange
   const dimensions = resolveLightboxDimensions(item)
 
   return (
-    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/92 p-4" onClick={onClose}>
+    <div
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label={item.alt || item.caption || 'Media'}
+      className="fixed inset-0 z-[90] flex items-center justify-center bg-black/92 p-4"
+      onClick={onClose}
+    >
       <button
         type="button"
         onClick={onClose}

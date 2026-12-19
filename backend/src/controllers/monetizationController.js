@@ -1,4 +1,10 @@
 const monetizationService = require('../services/monetizationService')
+const { env } = require('../config/env')
+const { AppError } = require('../utils/AppError')
+
+// Earning types and amounts the demo "add sample earning" button may credit.
+const SIMULATED_EARNING_TYPES = ['loop_reward', 'tip_received', 'profile_subscription', 'group_subscription']
+const MAX_SIMULATED_AMOUNT = 1000
 
 async function getStatus(req, res, next) {
   try {
@@ -30,7 +36,10 @@ async function apply(req, res, next) {
 async function getDashboard(req, res, next) {
   try {
     const dashboard = await monetizationService.getCreatorDashboard(req.user._id)
-    res.json({ success: true, data: dashboard })
+    res.json({
+      success: true,
+      data: { ...dashboard, simulationEnabled: env.monetizationSimulationEnabled },
+    })
   } catch (error) {
     next(error)
   }
@@ -77,10 +86,23 @@ async function saveAccount(req, res, next) {
 
 async function simulate(req, res, next) {
   try {
-    const { type, amount } = req.body || {}
+    // Credits the caller's real wallet, so it only exists where explicitly allowed.
+    if (!env.monetizationSimulationEnabled) {
+      throw new AppError('Not found.', 404)
+    }
+
+    const { type = 'loop_reward', amount = 150 } = req.body || {}
+    const numericAmount = typeof amount === 'number' ? amount : Number(amount)
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0 || numericAmount > MAX_SIMULATED_AMOUNT) {
+      throw new AppError(`Demo amount must be between 1 and ${MAX_SIMULATED_AMOUNT}.`, 400)
+    }
+    if (!SIMULATED_EARNING_TYPES.includes(type)) {
+      throw new AppError('Unknown demo earning type.', 400)
+    }
+
     const wallet = await monetizationService.simulateEarning(req.user._id, {
       type,
-      amount,
+      amount: numericAmount,
     })
     res.json({
       success: true,

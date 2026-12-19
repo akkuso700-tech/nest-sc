@@ -28,7 +28,9 @@ test('localized SPA routes use the deployed frontend index instead of a hard-cod
     assert.match(cspHeader, /connect-src[^;]*https:\/\/\*\.nest-sc\.com/, route)
     assert.match(cspHeader, /img-src[^;]*https:/, route)
     assert.match(cspHeader, /media-src[^;]*blob:[^;]*https:/, route)
-    assert.match(cspHeader, /script-src[^;]*https:\/\/pagead2\.googlesyndication\.com/, route)
+    assert.match(cspHeader, /script-src[^;]*https:\/\/www\.googletagmanager\.com/, route)
+    // The site shows no ads: no ad network may load scripts or frames.
+    assert.doesNotMatch(cspHeader, /googlesyndication|doubleclick|adservice|adtrafficquality/, route)
     assert.match(cspHeader, /worker-src[^;]*blob:/, route)
     assert.equal(body, deployedIndex, route)
   }

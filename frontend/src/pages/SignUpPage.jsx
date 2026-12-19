@@ -13,6 +13,7 @@ import {
 } from '../services/authService.js'
 import { useAuth } from '../store/AuthContext.jsx'
 import { getAcquisitionData } from '../utils/acquisitionTracker.js'
+import DialogPanel from '../components/ui/DialogPanel.jsx'
 
 const NAME_MAX_LENGTH = 15
 const SIGNUP_CONSENT_VERSION = '2026-04-16'
@@ -235,21 +236,6 @@ function SignUpPage() {
       document.removeEventListener('pointerdown', handlePointerDown)
     }
   }, [])
-
-  useEffect(() => {
-    if (!openConsentDialog) {
-      return undefined
-    }
-
-    function handleEscape(event) {
-      if (event.key === 'Escape') {
-        setOpenConsentDialog('')
-      }
-    }
-
-    document.addEventListener('keydown', handleEscape)
-    return () => document.removeEventListener('keydown', handleEscape)
-  }, [openConsentDialog])
 
   useEffect(() => {
     const normalizedEmail = formState.email.trim().toLowerCase()
@@ -831,7 +817,7 @@ function SignUpPage() {
           className="fixed inset-0 z-[120] flex items-center justify-center bg-zinc-950/55 p-4 backdrop-blur-[2px]"
           onClick={() => setOpenConsentDialog('')}
         >
-          <div
+          <DialogPanel onClose={() => setOpenConsentDialog('')} aria-label={activeConsentDialog.title}
             className="w-full max-w-xl rounded-3xl border border-border bg-card p-5 shadow-[0_30px_80px_rgba(15,23,42,0.25)]"
             onClick={(event) => event.stopPropagation()}
           >
@@ -850,7 +836,7 @@ function SignUpPage() {
             <p className="whitespace-pre-line text-sm leading-6 text-muted">
               {activeConsentDialog.body}
             </p>
-          </div>
+          </DialogPanel>
         </div>
       ) : null}
     </>

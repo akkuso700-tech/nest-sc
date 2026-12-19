@@ -1,8 +1,10 @@
 import { Suspense, lazy, useEffect } from 'react'
 import { Helmet } from 'react-helmet-async'
+import { useTranslation } from 'react-i18next'
 import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { AdminRedirect, LanguageLayout, RootLanguageRedirect } from './routes/LanguageRouting.jsx'
 import AdminRoute from './routes/AdminRoute.jsx'
+import CookieConsentBanner from './components/consent/CookieConsentBanner.jsx'
 import { isDemoEnvironment } from './lib/appEnvironment.js'
 import { CallProvider } from './store/CallContext.jsx'
 import { initAcquisitionTracking } from './utils/acquisitionTracker.js'
@@ -101,6 +103,8 @@ function LegacyVerificationRedirect() {
 }
 
 function RouteFallback({ overlay = false }) {
+  const { t } = useTranslation()
+
   if (overlay) {
     return (
       <div
@@ -110,7 +114,7 @@ function RouteFallback({ overlay = false }) {
       >
         <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-card/90 px-5 py-3 shadow-xl backdrop-blur-md">
           <span className="size-4 animate-spin rounded-full border-2 border-primary/30 border-t-primary" />
-          <span className="text-xs font-medium text-text/80">Yükleniyor...</span>
+          <span className="text-xs font-medium text-text/80">{t('appShell.loading')}</span>
         </div>
       </div>
     )
@@ -335,6 +339,8 @@ function App() {
           </Routes>
         </Suspense>
       ) : null}
+
+      <CookieConsentBanner />
     </CallProvider>
   )
 }

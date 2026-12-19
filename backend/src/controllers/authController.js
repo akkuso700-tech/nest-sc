@@ -811,6 +811,7 @@ const register = asyncHandler(async (req, res) => {
     email: normalizedEmail,
     username: resolvedUsername,
     passwordHash,
+    birthDate,
     location:
       location && (location.city || (location.country && location.country !== 'Unknown'))
         ? location

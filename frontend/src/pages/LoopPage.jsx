@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import SocialLayout from '../layouts/SocialLayout.jsx'
@@ -6,12 +7,14 @@ import Seo from '../components/seo/Seo.jsx'
 import ActionToast from '../components/feedback/ActionToast.jsx'
 import PostCard from '../features/posts/PostCard.jsx'
 import { getFeed, getPostDetail } from '../services/postsService.js'
-import { getStoryRails, registerStoryView } from '../services/storiesService.js'
+import { registerStoryView } from '../services/storiesService.js'
+import { storyRailsUpdater, useStoryRailsQuery } from '../hooks/queries/useStoryRails.js'
+import { queryKeys } from '../lib/queryKeys.ts'
+import { nextHomeFeedPage, removePostFromPages } from '../lib/homeFeed.js'
 import { useAuth } from '../store/AuthContext.jsx'
 import { MOBILE_VIEWPORT_QUERY, useMediaQuery } from '../hooks/useMediaQuery.js'
 import { cancelAllPrefetches } from '../utils/hlsPreload.js'
 
-import GoogleAd from '../components/ads/GoogleAd.jsx'
 
 const StoryViewerModal = lazy(() => import('../features/stories/StoryViewerModal.jsx'))
 
@@ -69,12 +72,10 @@ function PlusIcon() {
   )
 }
 
-import {
-  clearClientLoopFeedCache,
-  clientLoopFeedCache,
-} from '../features/loop/loopFeedCache.js'
-
-export { clearClientLoopFeedCache }
+// Each tab (and a link to one video) has its own cached pages, kept per signed-in user.
+const loopFeedKey = (tab, focusedPostId, viewerId) =>
+  queryKeys.posts.feed({ scope: 'loop', tab, focus: focusedPostId || '', viewer: viewerId || '' })
+const NO_RAILS = []
 
 function LoopPage() {
   const { lang = 'tr' } = useParams()
@@ -82,30 +83,69 @@ function LoopPage() {
   const location = useLocation()
   const [searchParams] = useSearchParams()
   const { t } = useTranslation()
-  const { isAuthenticated } = useAuth()
+  const { isAuthenticated, user } = useAuth()
+  const queryClient = useQueryClient()
   const sentinelRef = useRef(null)
   const mobileScrollerRef = useRef(null)
   const desktopScrollerRef = useRef(null)
-  const isLoadingMoreRef = useRef(false)
   const [activeTab, setActiveTab] = useState('explore')
   const isMobileViewport = useMediaQuery(MOBILE_VIEWPORT_QUERY)
   const focusedPostId = `${searchParams.get('post') || ''}`.trim()
-  const [state, setState] = useState(() => {
-    const cached = !focusedPostId ? clientLoopFeedCache.get('explore') : null
-    return {
-      posts: cached?.posts || [],
-      isLoading: !cached?.posts?.length,
-      error: '',
-      hasMore: Boolean(cached?.hasMore),
-      nextCursor: cached?.nextCursor || null,
-      nextOffset: cached?.nextOffset || 0,
-    }
+  const viewerId = user?.id || user?._id || ''
+  const feedQueryKey = useMemo(() => loopFeedKey(activeTab, focusedPostId, viewerId), [activeTab, focusedPostId, viewerId])
+  const feedQuery = useInfiniteQuery({
+    queryKey: feedQueryKey,
+    initialPageParam: null,
+    staleTime: 30 * 1000,
+    getNextPageParam: nextHomeFeedPage,
+    queryFn: async ({ pageParam }) => {
+      const loopMode = resolveLoopMode(activeTab)
+      if (pageParam) {
+        return getFeed({ limit: LOOP_LIMIT, ...pageParam, view: 'loop', loopMode })
+      }
+      const [feedPayload, focusedPostPayload] = await Promise.all([
+        getFeed({ limit: LOOP_LIMIT, view: 'loop', loopMode }),
+        focusedPostId && loopMode === 'explore'
+          ? getPostDetail(focusedPostId).catch(() => null)
+          : Promise.resolve(null),
+      ])
+      const basePosts = feedPayload.posts || []
+      const focusedPost = focusedPostPayload?.post
+      const focusedInjected = Boolean(
+        focusedPostId &&
+          focusedPost &&
+          isLoopContent(focusedPost) &&
+          !basePosts.some((post) => getPostId(post) === focusedPostId),
+      )
+      return { ...feedPayload, posts: focusedInjected ? [focusedPost, ...basePosts] : basePosts, focusedInjected }
+    },
   })
-  const [storyState, setStoryState] = useState({
-    rails: [],
-    isLoading: true,
-    error: '',
-  })
+  const feedPages = feedQuery.data?.pages
+  const loopPosts = useMemo(
+    () => mergeUniqueLoopPosts([], (feedPages || []).flatMap((page) => page?.posts || [])),
+    [feedPages],
+  )
+  const feedErrorMessage = feedQuery.error?.message || ''
+  const state = {
+    posts: loopPosts,
+    isLoading: feedQuery.isLoading,
+    error: feedQuery.isFetchNextPageError
+      ? feedErrorMessage || 'Daha fazla Loop videosu yüklenemedi.'
+      : feedQuery.isError && !loopPosts.length
+        ? feedErrorMessage || 'Loop videolari yuklenemedi.'
+        : '',
+    hasMore: Boolean(feedQuery.hasNextPage),
+  }
+  const storyQuery = useStoryRailsQuery()
+  const storyRails = storyQuery.data?.rails || NO_RAILS
+  const storyState = {
+    rails: storyRails,
+    isLoading: storyQuery.isLoading,
+    error: storyQuery.isError && !storyRails.length
+      ? storyQuery.error?.message || t('home.storiesLoadFailed', { defaultValue: 'Hikayeler yuklenemedi.' })
+      : '',
+  }
+  const updateStoryState = useMemo(() => storyRailsUpdater(queryClient), [queryClient])
   const [activeStoryRail, setActiveStoryRail] = useState(null)
   const [activeLoopIndex, setActiveLoopIndex] = useState(0)
   const [isMobileTopBarVisible, setIsMobileTopBarVisible] = useState(true)
@@ -127,143 +167,23 @@ function LoopPage() {
     }
   }, [location.pathname, location.search])
 
+  // A linked video that the feed did not include is put first: start there.
+  const focusedInjected = Boolean(feedPages?.[0]?.focusedInjected)
   useEffect(() => {
-    let cancelled = false
+    if (focusedInjected) setActiveLoopIndex(0)
+  }, [focusedInjected, focusedPostId])
 
-    async function loadLoopFeed() {
-      const loopMode = resolveLoopMode(activeTab)
-      const cached = !focusedPostId ? clientLoopFeedCache.get(activeTab) : null
-
-      if (cached?.posts?.length) {
-        setState((prev) => ({
-          ...prev,
-          posts: cached.posts,
-          isLoading: false,
-          hasMore: Boolean(cached.hasMore),
-          nextCursor: cached.nextCursor || null,
-          nextOffset: cached.nextOffset || 0,
-        }))
-      } else {
-        setState({
-          posts: [],
-          isLoading: true,
-          error: '',
-          hasMore: false,
-          nextCursor: null,
-          nextOffset: null,
-        })
-      }
-
-      try {
-        const [feedPayload, focusedPostPayload] = await Promise.all([
-          getFeed({
-            limit: LOOP_LIMIT,
-            view: 'loop',
-            loopMode,
-          }),
-          focusedPostId && loopMode === 'explore'
-            ? getPostDetail(focusedPostId).catch(() => null)
-            : Promise.resolve(null),
-        ])
-
-        const basePosts = feedPayload.posts || []
-        const focusedPost = focusedPostPayload?.post
-        const hasFocusedPost = Boolean(
-          focusedPostId &&
-            basePosts.some((post) => getPostId(post) === focusedPostId),
-        )
-        const mergedPosts = mergeUniqueLoopPosts([],
-          focusedPostId && focusedPost && isLoopContent(focusedPost) && !hasFocusedPost
-            ? [focusedPost, ...basePosts]
-            : basePosts,
-        )
-
-        if (focusedPostId && !hasFocusedPost && focusedPost && isLoopContent(focusedPost)) {
-          setActiveLoopIndex(0)
-        }
-
-        if (cancelled) {
-          return
-        }
-
-        const nextState = {
-          posts: mergedPosts,
-          isLoading: false,
-          error: '',
-          hasMore: Boolean(feedPayload?.pagination?.hasMore),
-          nextCursor: feedPayload?.pagination?.nextCursor || null,
-          nextOffset:
-            typeof feedPayload?.pagination?.nextOffset === 'number'
-              ? feedPayload.pagination.nextOffset
-              : null,
-        }
-
-        if (!focusedPostId) {
-          clientLoopFeedCache.set(activeTab, nextState)
-        }
-
-        setState(nextState)
-      } catch (error) {
-        if (cancelled) {
-          return
-        }
-
-        setState((current) => ({
-          ...current,
-          isLoading: false,
-          error: current.posts.length ? '' : (error.message || 'Loop videolari yuklenemedi.'),
-        }))
-      }
-    }
-
-    loadLoopFeed()
-
-    return () => {
-      cancelled = true
-    }
-  }, [activeTab, focusedPostId, isAuthenticated])
-
+  // The next page belongs to the tab's own cached pages, so a late page never lands in another tab.
+  const { fetchNextPage, hasNextPage, isFetchingNextPage } = feedQuery
   useEffect(() => {
-    if (!state.hasMore || !sentinelRef.current) {
+    if (!hasNextPage || !sentinelRef.current) {
       return undefined
     }
 
     const observer = new IntersectionObserver(
-      async (entries) => {
-        if (
-          !entries[0]?.isIntersecting ||
-          isLoadingMoreRef.current ||
-          (typeof state.nextOffset !== 'number' && !state.nextCursor)
-        ) {
-          return
-        }
-
-        isLoadingMoreRef.current = true
-        try {
-          const payload = await getFeed({
-            limit: LOOP_LIMIT,
-            ...(state.nextCursor ? { cursor: state.nextCursor } : { offset: state.nextOffset }),
-            view: 'loop',
-            loopMode: resolveLoopMode(activeTab),
-          })
-
-          setState((current) => ({
-            ...current,
-            posts: mergeUniqueLoopPosts(current.posts, payload.posts || []),
-            hasMore: Boolean(payload?.pagination?.hasMore),
-            nextCursor: payload?.pagination?.nextCursor || null,
-            nextOffset:
-              typeof payload?.pagination?.nextOffset === 'number'
-                ? payload.pagination.nextOffset
-                : null,
-          }))
-        } catch (error) {
-          setState((current) => ({
-            ...current,
-            error: error.message || 'Daha fazla Loop videosu yüklenemedi.',
-          }))
-        } finally {
-          isLoadingMoreRef.current = false
+      (entries) => {
+        if (entries[0]?.isIntersecting && !isFetchingNextPage) {
+          fetchNextPage().catch(() => {})
         }
       },
       {
@@ -275,49 +195,8 @@ function LoopPage() {
 
     observer.observe(sentinelRef.current)
     return () => observer.disconnect()
-  }, [activeTab, isMobileViewport, state.hasMore, state.nextCursor, state.nextOffset])
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage, isMobileViewport])
 
-  useEffect(() => {
-    let cancelled = false
-
-    async function loadStories() {
-      setStoryState({
-        rails: [],
-        isLoading: true,
-        error: '',
-      })
-
-      try {
-        const payload = await getStoryRails({ limit: 30 })
-
-        if (cancelled) {
-          return
-        }
-
-        setStoryState({
-          rails: payload.rails || [],
-          isLoading: false,
-          error: '',
-        })
-      } catch (error) {
-        if (cancelled) {
-          return
-        }
-
-        setStoryState({
-          rails: [],
-          isLoading: false,
-          error: error.message || t('home.storiesLoadFailed', { defaultValue: 'Hikayeler yuklenemedi.' }),
-        })
-      }
-    }
-
-    loadStories()
-
-    return () => {
-      cancelled = true
-    }
-  }, [t])
 
   const loopTabs = useMemo(
     () => [
@@ -334,9 +213,6 @@ function LoopPage() {
     const items = []
     ;(visiblePosts || []).forEach((post, index) => {
       items.push({ type: 'post', post, key: getPostId(post) || `loop-post-${index}` })
-      if ((index + 1) % 4 === 0) {
-        items.push({ type: 'ad', key: `loop-ad-${index}` })
-      }
     })
     return items
   }, [visiblePosts])
@@ -619,7 +495,7 @@ function LoopPage() {
 
     try {
       await registerStoryView(storyId)
-      setStoryState((currentState) => ({
+      updateStoryState((currentState) => ({
         ...currentState,
         rails: (currentState.rails || []).map((rail) => ({
           ...rail,
@@ -650,10 +526,7 @@ function LoopPage() {
       return
     }
 
-    setState((currentState) => ({
-      ...currentState,
-      posts: (currentState.posts || []).filter((post) => getPostId(post) !== normalizedPostId),
-    }))
+    queryClient.setQueryData(feedQueryKey, (current) => removePostFromPages(current, normalizedPostId))
 
     if (notice?.message) {
       setToast({
@@ -812,21 +685,6 @@ function LoopPage() {
                 className="no-scrollbar h-[calc(100dvh-56px)] min-h-[calc(100dvh-56px)] max-h-[calc(100dvh-56px)] overflow-y-auto snap-y snap-mandatory overscroll-y-contain"
               >
                 {loopItems.map((item, index) => {
-                  if (item.type === 'ad') {
-                    return (
-                      <div
-                        key={item.key}
-                        data-loop-slide-index={index}
-                        className="snap-start h-[calc(100dvh-56px)] min-h-[calc(100dvh-56px)] max-h-[calc(100dvh-56px)] w-full shrink-0 overflow-hidden flex items-center justify-center bg-black"
-                        style={{ scrollSnapStop: 'always' }}
-                      >
-                        <Suspense fallback={<div className="h-full w-full bg-zinc-950 animate-pulse" />}>
-                          <GoogleAd variant="loop" slot="6236125845" />
-                        </Suspense>
-                      </div>
-                    )
-                  }
-
                   const post = item.post
                   return (
                     <div
@@ -894,21 +752,6 @@ function LoopPage() {
                 className="no-scrollbar h-[calc(100vh-68px)] min-h-[calc(100vh-68px)] max-h-[calc(100vh-68px)] overflow-y-auto snap-y snap-mandatory overscroll-y-contain"
               >
                 {loopItems.map((item, index) => {
-                  if (item.type === 'ad') {
-                    return (
-                      <div
-                        key={item.key}
-                        data-loop-slide-index={index}
-                        className="snap-start h-[calc(100vh-68px)] min-h-[calc(100vh-68px)] max-h-[calc(100vh-68px)] w-full shrink-0 overflow-hidden flex items-center justify-center py-1"
-                        style={{ scrollSnapStop: 'always' }}
-                      >
-                        <Suspense fallback={<div className="h-[min(760px,calc(100vh-84px))] aspect-[9/16] w-auto max-w-[440px] rounded-2xl bg-zinc-900/60 animate-pulse" />}>
-                          <GoogleAd variant="loop" slot="6236125845" />
-                        </Suspense>
-                      </div>
-                    )
-                  }
-
                   const post = item.post
                   return (
                     <div

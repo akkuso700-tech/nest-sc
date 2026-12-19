@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getAvatarByKey, kickRoomMember, banRoomMember } from '../../services/anonymousService.js'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 
 export function AnonymousRoomMembersModal({
   isOpen,
@@ -65,21 +66,10 @@ export function AnonymousRoomMembersModal({
     }
   }, [isOpen, room, socket])
 
-  // Close on Escape key
-  useEffect(() => {
-    if (!isOpen) return
-    function handleKeyDown(e) {
-      if (e.key === 'Escape') {
-        if (confirmBanUser) {
-          setConfirmBanUser(null)
-        } else {
-          onClose()
-        }
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, confirmBanUser, onClose])
+  const dialogRef = useAccessibleDialog({
+    open: Boolean(isOpen && room),
+    onClose: () => (confirmBanUser ? setConfirmBanUser(null) : onClose()),
+  })
 
   if (!isOpen || !room) return null
 
@@ -143,7 +133,13 @@ export function AnonymousRoomMembersModal({
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div className="relative w-full max-w-md overflow-hidden rounded-xl border border-border bg-card p-5 text-text shadow-2xl">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={room.name}
+        className="relative w-full max-w-md overflow-hidden rounded-xl border border-border bg-card p-5 text-text shadow-2xl"
+      >
         {/* Header */}
         <div className="flex items-center justify-between pb-3.5 border-b border-border">
           <div className="flex items-center gap-2.5 min-w-0">

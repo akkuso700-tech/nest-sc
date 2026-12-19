@@ -36,6 +36,9 @@ export default defineConfig([
       ],
       '@typescript-eslint/no-explicit-any': 'off',
       'no-empty': ['error', { allowEmptyCatch: true }],
+      // Catches `const` callbacks used (e.g. in a hook dependency array) before their
+      // declaration in the same scope: a runtime TDZ crash, as in MessagesPage (8df2794).
+      'no-use-before-define': ['error', { functions: false, classes: true, variables: false }],
       'react-hooks/set-state-in-effect': 'off',
       'react-refresh/only-export-components': 'off',
     },

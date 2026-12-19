@@ -5,6 +5,7 @@ import UserAvatar from '../../components/common/UserAvatar.jsx'
 import VerifiedBadge from '../../components/common/VerifiedBadge.jsx'
 import { useAuth } from '../../store/AuthContext.jsx'
 import { useAdaptiveVideoSource } from '../../hooks/useAdaptiveVideoSource.js'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 import { prefetchHlsVideo } from '../../utils/hlsPreload.js'
 import { resolveMediaUrl } from '../../utils/media.js'
 import { formatRelativeTime } from '../../utils/social.js'
@@ -433,11 +434,6 @@ function StoryViewerModal({
 
   useEffect(() => {
     function handleKeyDown(event) {
-      if (event.key === 'Escape') {
-        onClose?.()
-        return
-      }
-
       if (event.key === 'ArrowRight') {
         goNextStory()
         return
@@ -450,7 +446,9 @@ function StoryViewerModal({
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [goNextStory, onClose])
+  }, [goNextStory])
+
+  const dialogRef = useAccessibleDialog({ onClose })
 
   useEffect(() => {
     if (!isVideo || !videoRef.current) {
@@ -752,7 +750,13 @@ function StoryViewerModal({
   }
 
   return (
-    <div className="fixed inset-0 z-[120] bg-black">
+    <div
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('common.storyViewer')}
+      className="fixed inset-0 z-[120] bg-black"
+    >
       <div
         className="mx-auto w-full max-w-3xl"
         style={{ height: lockedViewportHeight ? `${lockedViewportHeight}px` : '100vh' }}

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 import { useTranslation } from 'react-i18next'
 import { createAnonymousRoom } from '../../services/anonymousService.js'
 
@@ -21,6 +22,7 @@ export function AnonymousRoomCreateModal({ isOpen, onClose, onRoomCreated }) {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
 
+  const dialogRef = useAccessibleDialog({ open: Boolean(isOpen), onClose: isSubmitting ? undefined : onClose })
   if (!isOpen) return null
 
   async function handleSubmit(e) {
@@ -46,7 +48,13 @@ export function AnonymousRoomCreateModal({ isOpen, onClose, onRoomCreated }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-      <div className="relative w-full max-w-md overflow-hidden rounded-md border border-border bg-card p-6 text-text shadow-2xl">
+      <div
+        className="relative w-full max-w-md overflow-hidden rounded-md border border-border bg-card p-6 text-text shadow-2xl"
+        ref={dialogRef}
+        role="dialog"
+        aria-label={t('lounge.roomModal.title', { defaultValue: 'Yeni Anonim Oda Aç' })}
+        aria-modal="true"
+      >
         <div className="flex items-center justify-between pb-4 border-b border-border">
           <div className="flex items-center gap-2">
             <span className="text-2xl">🚪</span>

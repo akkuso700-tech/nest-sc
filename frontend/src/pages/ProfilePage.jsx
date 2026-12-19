@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import SocialLayout from '../layouts/SocialLayout.jsx'
+import { useAccessibleDialog } from '../hooks/useAccessibleDialog.js'
 import Seo from '../components/seo/Seo.jsx'
 import ActionToast from '../components/feedback/ActionToast.jsx'
 import ProfileImageCropModal from '../components/media/ProfileImageCropModal.jsx'
@@ -13,15 +14,22 @@ import PostComposer from '../features/posts/PostComposer.jsx'
 import PostCard from '../features/posts/PostCard.jsx'
 import { useAuth } from '../store/AuthContext.jsx'
 import {
-  getMyProfile,
-  getProfileByUsername,
-  getDiscoverySuggestions,
   toggleFollowByUsername,
   updateMyProfile,
 } from '../services/usersService.js'
-import { createPost, getTrendingTopics } from '../services/postsService.js'
+import { createPost } from '../services/postsService.js'
+import { useQueryClient } from '@tanstack/react-query'
+import {
+  profileSuggestionsKey,
+  profileViewKey,
+  updateCachedProfile,
+  useProfileQuery,
+  useProfileSuggestionsQuery,
+} from '../hooks/queries/useProfileQueries.js'
+import { useTrendingTopicsQuery } from '../hooks/queries/usePostsQuery'
 import { formatLocation, getAvatarLabel, getFullName } from '../utils/social.js'
 import { resolveMediaUrl } from '../utils/media.js'
+import DialogPanel from '../components/ui/DialogPanel.jsx'
 
 function logUploadPerf(payload) {
   try {
@@ -260,7 +268,7 @@ function UploadButton({ label, onClick, compact = false }) {
     <button
       type="button"
       onClick={onClick}
-      className={`inline-flex items-center gap-2 rounded-lg cursor-pointer border border-border bg-[rgb(var(--color-card)/0.38)] px-1 md:px-1 py-2 md:py-2 text-xs font-medium text-muted shadow-lg backdrop-blur transition hover:bg-[rgb(var(--color-secondary)/0.92)] ${
+      className={`inline-flex items-center gap-2 rounded-lg cursor-pointer border border-border bg-[rgb(var(--rgb-card)/0.38)] px-1 md:px-1 py-2 md:py-2 text-xs font-medium text-muted shadow-lg backdrop-blur transition hover:bg-[rgb(var(--rgb-secondary)/0.92)] ${
         compact ? 'min-h-8 min-w-8 justify-center !p-0 md:min-h-10 md:min-w-10' : ''
       }`}
     >
@@ -299,6 +307,8 @@ function PhotoActionMenu({ onChange, onDelete, onClose, t }) {
 }
 
 function ConfirmDeleteDialog({ open, target, onConfirm, onClose, t }) {
+  const dialogRef = useAccessibleDialog({ open, onClose })
+
   if (!open) {
     return null
   }
@@ -307,7 +317,13 @@ function ConfirmDeleteDialog({ open, target, onConfirm, onClose, t }) {
 
   return (
     <div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/45 px-4">
-      <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-2xl">
+      <div
+        ref={dialogRef}
+        role="alertdialog"
+        aria-modal="true"
+        aria-label={isAvatar ? t('profile.photoActions.deleteAvatarTitle') : t('profile.photoActions.deleteCoverTitle')}
+        className="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-2xl"
+      >
         <h3 className="text-base font-semibold text-text">
           {isAvatar ? t('profile.photoActions.deleteAvatarTitle') : t('profile.photoActions.deleteCoverTitle')}
         </h3>
@@ -342,11 +358,6 @@ function ProfilePage() {
   const { t } = useTranslation()
   const { isAuthenticated, status, user, setUser } = useAuth()
   const [activeTab, setActiveTab] = useState('media')
-  const [profileState, setProfileState] = useState({
-    profile: null,
-    isLoading: true,
-    error: '',
-  })
   const [uploadState, setUploadState] = useState({
     target: '',
     error: '',
@@ -357,7 +368,6 @@ function ProfilePage() {
   })
   const [isPublishing, setIsPublishing] = useState(false)
   const [suggestionPending, setSuggestionPending] = useState('')
-  const [discoveryState, setDiscoveryState] = useState({ suggestions: [], trends: [], error: '' })
   const [cropState, setCropState] = useState({
     open: false,
     file: null,
@@ -434,96 +444,31 @@ function ProfilePage() {
 
   const authUserId = user?._id || user?.id || ''
 
-  useEffect(() => {
-    if (status === 'loading') {
-      return
-    }
-
-    if (!username && !isAuthenticated) {
-      setProfileState({
-        profile: null,
-        isLoading: false,
-        error: '',
-      })
-      return
-    }
-
-    let cancelled = false
-
-    async function loadProfile() {
-      setProfileState({
-        profile: null,
-        isLoading: true,
-        error: '',
-      })
-
-      try {
-        const payload = username
-          ? await getProfileByUsername(username)
-          : await getMyProfile()
-
-        if (cancelled) {
-          return
-        }
-
-        setProfileState({
-          profile: payload,
-          isLoading: false,
-          error: '',
-        })
-      } catch (error) {
-        if (cancelled) {
-          return
-        }
-
-        setProfileState({
-          profile: null,
-          isLoading: false,
-          error: error.message || t('profile.loadFailed'),
-        })
-      }
-    }
-
-    loadProfile()
-
-    return () => {
-      cancelled = true
-    }
-  }, [authUserId, isAuthenticated, status, t, username])
-
-  useEffect(() => {
-    let cancelled = false
-
-    async function loadDiscoveryPanels() {
-      try {
-        const [suggestionsPayload, trendsPayload] = await Promise.all([
-          getDiscoverySuggestions({ mode: 'for-you', limit: 4 }),
-          getTrendingTopics({ limit: 5 }),
-        ])
-
-        if (!cancelled) {
-          setDiscoveryState({
-            suggestions: suggestionsPayload?.items || [],
-            trends: trendsPayload?.topics || [],
-            error: '',
-          })
-        }
-      } catch (error) {
-        if (!cancelled) {
-          setDiscoveryState((currentState) => ({
-            ...currentState,
-            error: error.message || t('home.trendsLoadFailed'),
-          }))
-        }
-      }
-    }
-
-    loadDiscoveryPanels()
-
-    return () => {
-      cancelled = true
-    }
-  }, [authUserId, isAuthenticated, t])
+  // Profile and side panels come from React Query: cached per profile and viewer, so going
+  // back to a profile or switching language shows it at once, and late answers cannot
+  // overwrite another profile.
+  const queryClient = useQueryClient()
+  const shouldLoadProfile = status !== 'loading' && Boolean(username || isAuthenticated)
+  const profileQuery = useProfileQuery({ username, viewerId: authUserId, enabled: shouldLoadProfile })
+  const profileKey = profileViewKey(username, authUserId)
+  const profileState = {
+    profile: shouldLoadProfile ? profileQuery.data || null : null,
+    isLoading: status === 'loading' || (shouldLoadProfile && profileQuery.isPending),
+    error:
+      shouldLoadProfile && profileQuery.isError && !profileQuery.data
+        ? profileQuery.error?.message || t('profile.loadFailed')
+        : '',
+  }
+  const suggestionsQuery = useProfileSuggestionsQuery(authUserId)
+  const trendsQuery = useTrendingTopicsQuery({ limit: 5 })
+  const discoveryState = {
+    suggestions: suggestionsQuery.data?.items || [],
+    trends: trendsQuery.data?.topics || [],
+    error:
+      suggestionsQuery.isError || trendsQuery.isError
+        ? (suggestionsQuery.error || trendsQuery.error)?.message || t('home.trendsLoadFailed')
+        : '',
+  }
 
   const profilePayload = profileState.profile
   const profileUser = profilePayload?.user
@@ -748,10 +693,7 @@ function ProfilePage() {
         ...(target === 'cover' ? { coverUrl: optimizedImage } : {}),
       })
 
-      setProfileState((currentState) => ({
-        ...currentState,
-        profile: payload,
-      }))
+      queryClient.setQueryData(profileKey, payload)
 
       setUser(payload.user)
       setUploadState({
@@ -818,10 +760,7 @@ function ProfilePage() {
         ...(target === 'cover' ? { coverUrl: '' } : {}),
       })
 
-      setProfileState((currentState) => ({
-        ...currentState,
-        profile: payload,
-      }))
+      queryClient.setQueryData(profileKey, payload)
       setUser(payload.user)
       setUploadState({
         target: '',
@@ -931,22 +870,19 @@ function ProfilePage() {
     try {
       const response = await createPost(payload)
       if (!response?.meta?.scheduled && response?.post) {
-        setProfileState((currentState) => ({
-          ...currentState,
-          profile: currentState.profile
+        updateCachedProfile(queryClient, profileKey, (currentProfile) => currentProfile
             ? {
-                ...currentState.profile,
-                recentPosts: [response.post, ...(currentState.profile.recentPosts || [])],
+                ...currentProfile,
+                recentPosts: [response.post, ...(currentProfile.recentPosts || [])],
                 stats: {
-                  ...currentState.profile.stats,
-                  posts: Number(currentState.profile.stats?.posts || 0) + 1,
+                  ...currentProfile.stats,
+                  posts: Number(currentProfile.stats?.posts || 0) + 1,
                   media:
-                    Number(currentState.profile.stats?.media || 0) +
+                    Number(currentProfile.stats?.media || 0) +
                     (response.post?.media?.length ? 1 : 0),
                 },
               }
-            : currentState.profile,
-        }))
+            : currentProfile)
         setActiveTab(isLoopPost(response.post) ? 'loops' : 'posts')
       }
       if (!options.background) {
@@ -979,12 +915,16 @@ function ProfilePage() {
     setSuggestionPending(suggestedUser.username)
     try {
       await toggleFollowByUsername(suggestedUser.username)
-      setDiscoveryState((currentState) => ({
-        ...currentState,
-        suggestions: currentState.suggestions.filter(
-          (item) => (item.user || item)?.username !== suggestedUser.username,
-        ),
-      }))
+      queryClient.setQueryData(profileSuggestionsKey(authUserId), (payload) =>
+        payload?.items
+          ? {
+              ...payload,
+              items: payload.items.filter(
+                (item) => (item.user || item)?.username !== suggestedUser.username,
+              ),
+            }
+          : payload,
+      )
       setToast({ message: t('profile.followed'), tone: 'success' })
     } catch (error) {
       setToast({ message: error.message || t('profile.followFailed'), tone: 'error' })
@@ -1256,32 +1196,26 @@ function ProfilePage() {
                                     const previousProfile = profilePayload
                                     const nextFollowingState = !profilePayload?.viewerState?.isFollowing
 
-                                    setProfileState((currentState) => ({
-                                      ...currentState,
-                                      profile: currentState.profile
+                                    updateCachedProfile(queryClient, profileKey, (currentProfile) => currentProfile
                                         ? {
-                                            ...currentState.profile,
+                                            ...currentProfile,
                                             stats: {
-                                              ...currentState.profile.stats,
+                                              ...currentProfile.stats,
                                               followers: Math.max(
                                                 0,
-                                                (currentState.profile.stats?.followers || 0) + (nextFollowingState ? 1 : -1),
+                                                (currentProfile.stats?.followers || 0) + (nextFollowingState ? 1 : -1),
                                               ),
                                             },
                                             viewerState: {
-                                              ...currentState.profile.viewerState,
+                                              ...currentProfile.viewerState,
                                               isFollowing: nextFollowingState,
                                             },
                                           }
-                                        : currentState.profile,
-                                    }))
+                                        : currentProfile)
 
                                     try {
                                       const payload = await toggleFollowByUsername(profileUser.username)
-                                      setProfileState((currentState) => ({
-                                        ...currentState,
-                                        profile: payload,
-                                      }))
+                                      queryClient.setQueryData(profileKey, payload)
                                       setToast({
                                         message: payload.viewerState?.isFollowing
                                           ? t('profile.followed')
@@ -1293,10 +1227,7 @@ function ProfilePage() {
                                         error: '',
                                       })
                                     } catch (error) {
-                                      setProfileState((currentState) => ({
-                                        ...currentState,
-                                        profile: previousProfile || currentState.profile,
-                                      }))
+                                      updateCachedProfile(queryClient, profileKey, (currentProfile) => previousProfile || currentProfile)
                                       setToast({
                                         message: error.message || t('profile.followFailed'),
                                         tone: 'error',
@@ -1310,7 +1241,7 @@ function ProfilePage() {
                                   disabled={!isAuthenticated || followState.isSubmitting}
                                   className={`inline-flex h-10 min-w-[88px] cursor-pointer items-center justify-center rounded-lg border px-3 text-xs font-semibold shadow-sm transition duration-200 active:scale-95 disabled:cursor-not-allowed disabled:opacity-70 ${
                                     profilePayload?.viewerState?.isFollowing
-                                      ? 'border-primary bg-[rgb(var(--color-primary)/0.12)] text-primary'
+                                      ? 'border-primary bg-[rgb(var(--rgb-primary)/0.12)] text-primary'
                                       : 'border-primary bg-primary text-white hover:bg-primary-hover'
                                   }`}
                                   aria-label={
@@ -1506,32 +1437,26 @@ function ProfilePage() {
                                     const previousProfile = profilePayload
                                     const nextFollowingState = !profilePayload?.viewerState?.isFollowing
 
-                                    setProfileState((currentState) => ({
-                                      ...currentState,
-                                      profile: currentState.profile
+                                    updateCachedProfile(queryClient, profileKey, (currentProfile) => currentProfile
                                         ? {
-                                            ...currentState.profile,
+                                            ...currentProfile,
                                             stats: {
-                                              ...currentState.profile.stats,
+                                              ...currentProfile.stats,
                                               followers: Math.max(
                                                 0,
-                                                (currentState.profile.stats?.followers || 0) + (nextFollowingState ? 1 : -1),
+                                                (currentProfile.stats?.followers || 0) + (nextFollowingState ? 1 : -1),
                                               ),
                                             },
                                             viewerState: {
-                                              ...currentState.profile.viewerState,
+                                              ...currentProfile.viewerState,
                                               isFollowing: nextFollowingState,
                                             },
                                           }
-                                        : currentState.profile,
-                                    }))
+                                        : currentProfile)
 
                                     try {
                                       const payload = await toggleFollowByUsername(profileUser.username)
-                                      setProfileState((currentState) => ({
-                                        ...currentState,
-                                      profile: payload,
-                                    }))
+                                      queryClient.setQueryData(profileKey, payload)
                                     setToast({
                                       message: payload.viewerState?.isFollowing
                                         ? t('profile.followed')
@@ -1543,10 +1468,7 @@ function ProfilePage() {
                                       error: '',
                                       })
                                     } catch (error) {
-                                      setProfileState((currentState) => ({
-                                        ...currentState,
-                                        profile: previousProfile || currentState.profile,
-                                      }))
+                                      updateCachedProfile(queryClient, profileKey, (currentProfile) => previousProfile || currentProfile)
                                       setToast({
                                         message: error.message || t('profile.followFailed'),
                                         tone: 'error',
@@ -1850,7 +1772,10 @@ function ProfilePage() {
 
       {photoMenuState.open ? (
         <div className="fixed inset-0 z-[120]" onClick={closePhotoMenu}>
-          <div
+          <DialogPanel
+            onClose={closePhotoMenu}
+            aria-modal="false"
+            dialogOptions={{ trapFocus: false, lockScroll: false }}
             className="fixed"
             style={{
               top: `${photoMenuState.top}px`,
@@ -1878,7 +1803,7 @@ function ProfilePage() {
                 closePhotoMenu()
               }}
             />
-          </div>
+          </DialogPanel>
         </div>
       ) : null}
 

@@ -1,6 +1,7 @@
-import { Suspense, lazy, memo, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { useQueryClient } from '@tanstack/react-query'
 import ActionToast from '../../components/feedback/ActionToast.jsx'
 import UserAvatar from '../../components/common/UserAvatar.jsx'
 import HashtagText from '../../components/common/HashtagText.jsx'
@@ -9,7 +10,6 @@ import {
   createComment,
   deleteComment,
   deletePost,
-  getPostDetail,
   markPostNotInterested,
   recordLoopPlaybackTelemetry,
   registerPostView,
@@ -23,6 +23,7 @@ import {
 } from '../../services/postsService.js'
 import { toggleFollowByUsername } from '../../services/usersService.js'
 import { useAuth } from '../../store/AuthContext.jsx'
+import { fetchPostDetail, postDetailSetter } from '../../hooks/queries/usePostDetail.js'
 import { resolveMediaUrl } from '../../utils/media.js'
 import { useReducedDataMode } from '../../hooks/useReducedDataMode.js'
 import { MOBILE_VIEWPORT_QUERY, useMediaQuery } from '../../hooks/useMediaQuery.js'
@@ -201,7 +202,8 @@ function PostCard({
   const [pendingDeleteComment, setPendingDeleteComment] = useState(null)
   const [reportTarget, setReportTarget] = useState({ kind: 'post', id: null })
   const [isCommentsLoading, setIsCommentsLoading] = useState(false)
-  const [quickComments, setQuickComments] = useState([])
+  const queryClient = useQueryClient()
+  const [quickComments, setQuickCommentsState] = useState([])
   const [replyTargetId, setReplyTargetId] = useState(null)
   const [editingCommentId, setEditingCommentId] = useState(null)
   const [commentSort, setCommentSort] = useState('popular')
@@ -420,6 +422,18 @@ function PostCard({
   }, [])
 
   const postId = localPost.id || localPost._id
+  // The panel's comments are the post's cached detail comments too, so the post page
+  // opened next shows the same thread at once.
+  const setQuickComments = useCallback(
+    (update) => {
+      setQuickCommentsState(update)
+      postDetailSetter(queryClient, postId)((current) => ({
+        ...current,
+        comments: typeof update === 'function' ? update(current.comments) : update,
+      }))
+    },
+    [postId, queryClient],
+  )
   const author = localPost.author || {}
   const groupHeaderName = `${groupName || ''}`.trim()
   const groupHeaderCoverUrl = resolveMediaUrl(groupCoverImageUrl || '')
@@ -462,7 +476,7 @@ function PostCard({
     let cancelled = false
     const refresh = async () => {
       try {
-        const payload = await getPostDetail(postId)
+        const payload = await fetchPostDetail(queryClient, postId)
         if (!cancelled && payload?.post) setLocalPost(payload.post)
       } catch {
         // Keep the current processing card; the next poll can recover.
@@ -473,7 +487,7 @@ function PostCard({
       cancelled = true
       window.clearInterval(intervalId)
     }
-  }, [isLoopProcessing, postId])
+  }, [isLoopProcessing, postId, queryClient])
 
   useEffect(() => {
     if (!isLoopVariant) {
@@ -1595,34 +1609,15 @@ function PostCard({
     setIsCommentsLoading(true)
 
     try {
-      const payload = await getPostDetail(postId)
-      setQuickComments(payload.comments || [])
+      const payload = await fetchPostDetail(queryClient, postId)
+      setQuickCommentsState(payload.comments || [])
       setLocalPost(payload.post || localPost)
     } finally {
       setIsCommentsLoading(false)
     }
   }
 
-  useEffect(() => {
-    if (!isCommentsOpen || typeof window === 'undefined') {
-      return undefined
-    }
-
-    function handleEscape(event) {
-      if (event.key !== 'Escape') {
-        return
-      }
-
-      setIsCommentsOpen(false)
-      setReplyTargetId(null)
-    }
-
-    window.addEventListener('keydown', handleEscape)
-
-    return () => {
-      window.removeEventListener('keydown', handleEscape)
-    }
-  }, [isCommentsOpen])
+  // Escape for the comments panel is handled by QuickCommentsPanel (useAccessibleDialog).
 
   async function handleSubmitComment() {
     if (!isAuthenticated) {

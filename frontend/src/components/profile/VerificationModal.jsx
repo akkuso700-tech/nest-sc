@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import VerifiedBadge from '../common/VerifiedBadge.jsx'
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 import {
   createMyVerificationRequest,
   getMyVerificationRequest,
@@ -247,22 +248,6 @@ export default function VerificationModal({ open, user, onClose }) {
   useEffect(() => {
     if (!open) return undefined
 
-    const previousOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape' && !submitting) {
-        if (categoryDropdownOpen) {
-          setCategoryDropdownOpen(false)
-          return
-        }
-        if (countryDropdownOpen) {
-          setCountryDropdownOpen(false)
-          return
-        }
-        onClose()
-      }
-    }
-
     const handleOutsideClick = (event) => {
       if (categoryMenuRef.current && !categoryMenuRef.current.contains(event.target)) {
         setCategoryDropdownOpen(false)
@@ -272,15 +257,28 @@ export default function VerificationModal({ open, user, onClose }) {
       }
     }
 
-    window.addEventListener('keydown', handleKeyDown)
     document.addEventListener('mousedown', handleOutsideClick)
 
     return () => {
-      document.body.style.overflow = previousOverflow
-      window.removeEventListener('keydown', handleKeyDown)
       document.removeEventListener('mousedown', handleOutsideClick)
     }
-  }, [open, onClose, submitting, categoryDropdownOpen, countryDropdownOpen])
+  }, [open])
+
+  const dialogRef = useAccessibleDialog({
+    open,
+    onClose: () => {
+      if (submitting) return
+      if (categoryDropdownOpen) {
+        setCategoryDropdownOpen(false)
+        return
+      }
+      if (countryDropdownOpen) {
+        setCountryDropdownOpen(false)
+        return
+      }
+      onClose()
+    },
+  })
 
   const isAdditionalInfo = state.request?.status === 'needs_info'
   const canShowForm = isAdditionalInfo || state.canApply
@@ -412,6 +410,7 @@ export default function VerificationModal({ open, user, onClose }) {
   return (
     <div className="fixed inset-0 z-[150] flex items-end justify-center bg-zinc-950/60 p-0 backdrop-blur-sm sm:items-center sm:p-5" role="presentation" onMouseDown={() => { if (!submitting) onClose() }}>
       <section
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="verification-modal-title"

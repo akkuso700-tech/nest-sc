@@ -1,54 +1,48 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import ActionToast from '../components/feedback/ActionToast.jsx'
 import ReportDialog from '../components/feedback/ReportDialog.jsx'
 import UserAvatar from '../components/common/UserAvatar.jsx'
-import VerifiedBadge from '../components/common/VerifiedBadge.jsx'
 import Seo from '../components/seo/Seo.jsx'
-import MediaGallery from '../features/posts/MediaGallery.jsx'
 import SocialLayout from '../layouts/SocialLayout.jsx'
+import { useVoiceRecorder } from '../hooks/useVoiceRecorder.js'
+import MessageComposer from '../features/messages/components/MessageComposer.jsx'
+import ChatHeader from '../features/messages/components/ChatHeader.jsx'
+import ConversationSidebar from '../features/messages/components/ConversationSidebar.jsx'
 import {
   blockConversation,
   deleteMessage,
   getConversationMessages,
-  getConversations,
   hideConversation,
   markConversationRead,
   sendMessage,
   updateMessage,
   toggleMessageReaction,
 } from '../services/messagesService.js'
-import { connectSocketClient, disconnectSocketClient } from '../services/socketClient.js'
+import { getSocketClient } from '../services/socketClient.js'
+import { useMessagesSocket } from '../features/messages/hooks/useMessagesSocket.js'
+import {
+  appendIncomingMessage,
+  appendSentMessage,
+  markMessagesRead,
+  removeMessage,
+  setMessageReactions,
+  updateMessageText,
+} from '../features/messages/utils/messageListUpdates.js'
 import { useAuth } from '../store/AuthContext.jsx'
-import { formatClockTime, getFullName } from '../utils/social.js'
+import { useQueryClient } from '@tanstack/react-query'
+import {
+  markConversationReadInCache,
+  removeConversationFromCache,
+  updateConversationsInCache,
+  useConversationsQuery,
+  useInboxRealtime,
+} from '../hooks/queries/useInbox.js'
+import { getFullName } from '../utils/social.js'
 import { compressImageToFile, formatBytes } from '../utils/imageUpload.js'
 import { playMessageNotificationSound } from '../utils/notificationSound.js'
 import { useCall } from '../store/CallContext.jsx'
-import {
-  BackIcon,
-  CheckIcon,
-  ChevronIcon,
-  CloseIcon,
-  CopyIcon,
-  DownloadIcon,
-  HeartIcon,
-  InfoIcon,
-  MessageIcon,
-  MicrophoneIcon,
-  MoreIcon,
-  PencilIcon,
-  PhoneIcon,
-  PhotoIcon,
-  PlayIcon,
-  PlusIcon,
-  ReplyIcon,
-  SearchIcon,
-  SendIcon,
-  SmileIcon,
-  TrashIcon,
-  VideoIcon,
-} from './MessagesPageIcons.jsx'
 import {
   MESSAGE_IMAGE_MAX_BYTES,
   MESSAGE_VIDEO_MAX_BYTES,
@@ -60,6 +54,8 @@ import {
 } from '../features/messages/utils/messagesHelpers.jsx'
 import MediaLightbox from '../features/messages/components/MediaLightbox.jsx'
 import MessageBubble from '../features/messages/components/MessageBubble.jsx'
+
+const NO_CONVERSATIONS = []
 
 function MessagesPage() {
   const { lang } = useParams()
@@ -78,7 +74,22 @@ function MessagesPage() {
     startY: 0,
     tracking: false,
   })
-  const [conversationsState, setConversationsState] = useState({ items: [], isLoading: true, error: '' })
+  // The conversation list shares its cache with the header badge (hooks/queries/useInbox.js),
+  // so reading, hiding or blocking a conversation updates both at once.
+  const queryClient = useQueryClient()
+  const conversationsQuery = useConversationsQuery({ enabled: isAuthenticated })
+  useInboxRealtime(isAuthenticated)
+  const conversationItems = isAuthenticated ? conversationsQuery.data?.conversations : undefined
+  const conversationsState = useMemo(
+    () => ({
+      items: conversationItems || NO_CONVERSATIONS,
+      isLoading: isAuthenticated && conversationsQuery.isPending,
+      error: conversationsQuery.isError
+        ? conversationsQuery.error?.message || t('messages.errors.conversationsLoadFailed')
+        : '',
+    }),
+    [conversationItems, isAuthenticated, conversationsQuery.isPending, conversationsQuery.isError, conversationsQuery.error, t],
+  )
   const [activeConversationId, setActiveConversationId] = useState('')
   const [messagesState, setMessagesState] = useState({ items: [], isLoading: false, error: '' })
   const [replyingToMessage, setReplyingToMessage] = useState(null)
@@ -118,35 +129,23 @@ function MessagesPage() {
   const [lightboxMedia, setLightboxMedia] = useState(null)
   const [mobileComposerHeight, setMobileComposerHeight] = useState(60)
   const [mobileKeyboardOffset, setMobileKeyboardOffset] = useState(0)
-  const [isRecordingVoice, setIsRecordingVoice] = useState(false)
-  const [recordingDuration, setRecordingDuration] = useState(0)
-  const mediaRecorderRef = useRef(null)
-  const audioStreamRef = useRef(null)
-  const audioChunksRef = useRef([])
-  const recordingTimerRef = useRef(null)
-  const recordingStartTimeRef = useRef(0)
-
-  const cleanupRecordingStreams = useCallback(() => {
-    if (recordingTimerRef.current) {
-      clearInterval(recordingTimerRef.current)
-      recordingTimerRef.current = null
-    }
-    if (audioStreamRef.current) {
-      audioStreamRef.current.getTracks().forEach((track) => track.stop())
-      audioStreamRef.current = null
-    }
-  }, [])
-
-  const cancelVoiceRecording = useCallback(() => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      mediaRecorderRef.current.onstop = null
-      mediaRecorderRef.current.stop()
-    }
-    cleanupRecordingStreams()
-    audioChunksRef.current = []
-    setIsRecordingVoice(false)
-    setRecordingDuration(0)
-  }, [cleanupRecordingStreams])
+  const voiceRecorder = useVoiceRecorder({
+    onRecorded: (file, duration) => handleSendVoiceMessage(file, duration),
+    onError: (reason) =>
+      setToast({
+        tone: 'error',
+        message:
+          reason === 'unsupported'
+            ? t('messages.voiceRecordingUnsupported')
+            : t('messages.microphonePermissionDenied'),
+      }),
+  })
+  const {
+    isRecording: isRecordingVoice,
+    duration: recordingDuration,
+    stop: stopVoiceRecording,
+    cancel: cancelVoiceRecording,
+  } = voiceRecorder
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -335,39 +334,6 @@ function MessagesPage() {
   }, [isMobileViewport, sendError, isOptimizingMedia, isSending, uploadProgress, messagePreviews.length])
 
   useEffect(() => {
-    if (!isAuthenticated) {
-      setConversationsState({ items: [], isLoading: false, error: '' })
-      return undefined
-    }
-
-    let cancelled = false
-
-    async function loadConversations() {
-      setConversationsState((currentState) => ({ ...currentState, isLoading: true, error: '' }))
-
-      try {
-        const payload = await getConversations()
-        if (cancelled) return
-
-        setConversationsState({ items: payload.conversations || [], isLoading: false, error: '' })
-      } catch (error) {
-        if (cancelled) return
-        setConversationsState({
-          items: [],
-          isLoading: false,
-          error: error.message || t('messages.errors.conversationsLoadFailed'),
-        })
-      }
-    }
-
-    loadConversations()
-
-    return () => {
-      cancelled = true
-    }
-  }, [isAuthenticated, t])
-
-  useEffect(() => {
     if (composeTarget) {
       const matchedId = findConversationIdForPeer(conversationsState.items, composeTarget)
       if (matchedId) {
@@ -417,6 +383,7 @@ function MessagesPage() {
         setHasMoreMessages(Boolean(payload.hasMore))
         if (typeof document !== 'undefined' && document.hasFocus() && !document.hidden) {
           await markConversationRead(activeConversationId)
+          markConversationReadInCache(queryClient, activeConversationId)
         }
       } catch (error) {
         if (cancelled) {
@@ -437,7 +404,7 @@ function MessagesPage() {
     return () => {
       cancelled = true
     }
-  }, [activeConversationId, isAuthenticated, t])
+  }, [activeConversationId, isAuthenticated, queryClient, t])
 
   async function handleLoadOlderMessages() {
     if (isLoadingOlderMessages || !hasMoreMessages || !messagesState.items.length || !activeConversationId) {
@@ -502,255 +469,94 @@ function MessagesPage() {
     }
   }
 
-  useEffect(() => {
-    if (!isAuthenticated) {
-      return undefined
+  function clearTypingUser(typingUserId) {
+    if (typingTimeoutsRef.current[typingUserId]) {
+      clearTimeout(typingTimeoutsRef.current[typingUserId])
+      delete typingTimeoutsRef.current[typingUserId]
     }
-
-    const socket = connectSocketClient()
-
-    async function refreshConversationList() {
-      try {
-        const payload = await getConversations()
-        setConversationsState({ items: payload.conversations, isLoading: false, error: '' })
-        const targetConversationId = findConversationIdForPeer(payload.conversations, composeTarget)
-
-        if (targetConversationId) {
-          setActiveConversationId(targetConversationId)
-        } else if (!isMobileViewport) {
-          setActiveConversationId((currentId) => currentId || payload.conversations[0]?.id || '')
-        }
-      } catch {
-        // Realtime refresh is best-effort here.
-      }
+    setTypingUsersMap((prev) => {
+      if (!prev[typingUserId]) return prev
+      const next = { ...prev }
+      delete next[typingUserId]
+      return next
+    })
+    if (typingUserId === activePeerIdRef.current) {
+      setIsPeerTyping(false)
     }
+  }
 
-    async function handleIncomingMessage(message) {
+  useMessagesSocket(isAuthenticated, {
+    async onNewMessage(message) {
       const senderId = message?.sender?._id?.toString() || message?.sender?.toString() || ''
       if (senderId) {
-        if (typingTimeoutsRef.current[senderId]) {
-          clearTimeout(typingTimeoutsRef.current[senderId])
-          delete typingTimeoutsRef.current[senderId]
-        }
-        setTypingUsersMap((prev) => {
-          if (!prev[senderId]) return prev
-          const next = { ...prev }
-          delete next[senderId]
-          return next
-        })
-        if (senderId === activePeerIdRef.current) {
-          setIsPeerTyping(false)
-        }
+        clearTypingUser(senderId)
       }
-
-      await refreshConversationList()
 
       if (message.conversationId !== activeConversationId) {
         return
       }
 
-      setMessagesState((currentState) => {
-        const exists = currentState.items.some(
-          (item) => item._id === message.id || item.id === message.id,
-        )
+      setMessagesState((currentState) => appendIncomingMessage(currentState, message))
 
-        if (exists) {
-          return currentState
-        }
-
-        return {
-          ...currentState,
-          items: [
-            ...currentState.items,
-            {
-              _id: message.id,
-              conversation: message.conversationId,
-              sender: message.sender,
-              recipient: message.recipient,
-              text: message.text,
-              media: message.media || [],
-              replyTo: message.replyTo || null,
-              createdAt: message.createdAt,
-              readAt: message.readAt,
-            },
-          ],
-        }
-      })
-
-      if (message.recipient === user.id || (user?.id && message.sender !== user.id)) {
+      if (message.recipient === user?.id || (user?.id && message.sender !== user.id)) {
         playMessageNotificationSound()
         if (typeof document !== 'undefined' && document.hasFocus() && !document.hidden) {
           await markConversationRead(message.conversationId)
+          markConversationReadInCache(queryClient, message.conversationId)
         }
       }
-    }
-
-    function handleMessagesRead(payload) {
-      setMessagesState((currentState) => ({
-        ...currentState,
-        items: currentState.items.map((item) => {
-          if (
-            item.conversation?.toString?.() === payload.conversationId ||
-            item.conversation === payload.conversationId
-          ) {
-            if (
-              item.sender?.toString?.() === payload.userId ||
-              item.sender === payload.userId
-            ) {
-              return item
-            }
-
-            return { ...item, readAt: payload.readAt }
-          }
-
-          return item
-        }),
-      }))
-    }
-
-    function handleMessageUpdated(payload) {
-      setMessagesState((currentState) => ({
-        ...currentState,
-        items: currentState.items.map((item) =>
-          (item._id?.toString?.() === payload.messageId?.toString?.() ||
-            item.id?.toString?.() === payload.messageId?.toString?.())
-            ? { ...item, text: payload.text }
-            : item,
-        ),
-      }))
-    }
-
-    function handleMessageDeleted(payload) {
-      setMessagesState((currentState) => ({
-        ...currentState,
-        items: currentState.items.filter(
-          (item) =>
-            item._id?.toString?.() !== payload.messageId?.toString?.() &&
-            item.id?.toString?.() !== payload.messageId?.toString?.(),
-        ),
-      }))
-    }
-
-    function handlePeerTypingStart(payload) {
+    },
+    onMessagesRead: (payload) => setMessagesState((currentState) => markMessagesRead(currentState, payload)),
+    onMessageUpdated: (payload) => setMessagesState((currentState) => updateMessageText(currentState, payload)),
+    onMessageDeleted: (payload) => setMessagesState((currentState) => removeMessage(currentState, payload)),
+    onMessageReaction(payload) {
+      if (!payload?.messageId) return
+      setMessagesState((currentState) => setMessageReactions(currentState, payload))
+    },
+    onTypingStart(payload) {
       if (!payload?.userId) return
       const typingUserId = payload.userId.toString()
 
-      setTypingUsersMap((prev) => ({
-        ...prev,
-        [typingUserId]: true,
-      }))
-
+      setTypingUsersMap((prev) => ({ ...prev, [typingUserId]: true }))
       if (typingTimeoutsRef.current[typingUserId]) {
         clearTimeout(typingTimeoutsRef.current[typingUserId])
       }
-
-      typingTimeoutsRef.current[typingUserId] = setTimeout(() => {
-        setTypingUsersMap((prev) => {
-          const next = { ...prev }
-          delete next[typingUserId]
-          return next
-        })
-        if (typingUserId === activePeerIdRef.current) {
-          setIsPeerTyping(false)
-        }
-      }, 4500)
+      typingTimeoutsRef.current[typingUserId] = setTimeout(() => clearTypingUser(typingUserId), 4500)
 
       if (typingUserId === activePeerIdRef.current) {
         setIsPeerTyping(true)
       }
-    }
-
-    function handlePeerTypingStop(payload) {
+    },
+    onTypingStop(payload) {
       if (!payload?.userId) return
-      const typingUserId = payload.userId.toString()
-
-      if (typingTimeoutsRef.current[typingUserId]) {
-        clearTimeout(typingTimeoutsRef.current[typingUserId])
-        delete typingTimeoutsRef.current[typingUserId]
-      }
-
-      setTypingUsersMap((prev) => {
-        const next = { ...prev }
-        delete next[typingUserId]
-        return next
-      })
-
-      if (typingUserId === activePeerIdRef.current) {
-        setIsPeerTyping(false)
-      }
-    }
-
-    function handleUsersOnline(userIds) {
+      clearTypingUser(payload.userId.toString())
+    },
+    onUsersOnline(userIds) {
       if (Array.isArray(userIds)) {
         setOnlineUserIds(new Set(userIds.map((id) => id.toString())))
       }
-    }
-
-    function handleUserStatus(payload) {
-      if (payload?.userId) {
-        const id = payload.userId.toString()
-        setOnlineUserIds((prev) => {
-          const next = new Set(prev)
-          if (payload.isOnline) {
-            next.add(id)
-          } else {
-            next.delete(id)
-          }
-          return next
-        })
-
-        if (!payload.isOnline && payload.lastLoginAt) {
-          setLastLoginAtMap((prev) => ({
-            ...prev,
-            [id]: payload.lastLoginAt,
-          }))
+    },
+    onUserStatus(payload) {
+      if (!payload?.userId) return
+      const id = payload.userId.toString()
+      setOnlineUserIds((prev) => {
+        const next = new Set(prev)
+        if (payload.isOnline) {
+          next.add(id)
+        } else {
+          next.delete(id)
         }
+        return next
+      })
+      if (!payload.isOnline && payload.lastLoginAt) {
+        setLastLoginAtMap((prev) => ({ ...prev, [id]: payload.lastLoginAt }))
       }
-    }
-
-    function handleMessageReaction(payload) {
-      if (!payload?.messageId) return
-
-      setMessagesState((currentState) => ({
-        ...currentState,
-        items: currentState.items.map((item) => {
-          const itemId = item._id || item.id
-          if (itemId?.toString() === payload.messageId?.toString()) {
-            return {
-              ...item,
-              reactions: payload.reactions || [],
-            }
-          }
-          return item
-        }),
-      }))
-    }
-
-    socket.on('new_message', handleIncomingMessage)
-    socket.on('messages_read', handleMessagesRead)
-    socket.on('message_updated', handleMessageUpdated)
-    socket.on('message_deleted', handleMessageDeleted)
-    socket.on('message:reaction', handleMessageReaction)
-    socket.on('typing:start', handlePeerTypingStart)
-    socket.on('typing:stop', handlePeerTypingStop)
-    socket.on('users:online', handleUsersOnline)
-    socket.on('user:status', handleUserStatus)
-
-    return () => {
-      socket.off('new_message', handleIncomingMessage)
-      socket.off('messages_read', handleMessagesRead)
-      socket.off('message_updated', handleMessageUpdated)
-      socket.off('message_deleted', handleMessageDeleted)
-      socket.off('message:reaction', handleMessageReaction)
-      socket.off('typing:start', handlePeerTypingStart)
-      socket.off('typing:stop', handlePeerTypingStop)
-      socket.off('users:online', handleUsersOnline)
-      socket.off('user:status', handleUserStatus)
-      Object.values(typingTimeoutsRef.current).forEach((t) => clearTimeout(t))
+    },
+    onDisconnect() {
+      Object.values(typingTimeoutsRef.current).forEach((timeoutId) => clearTimeout(timeoutId))
       typingTimeoutsRef.current = {}
-      disconnectSocketClient()
-    }
-  }, [activeConversationId, activePeer, composeTarget, isAuthenticated, isMobileViewport, user?.id])
+    },
+  })
 
   useEffect(() => {
     scrollMessagesToBottom()
@@ -804,6 +610,7 @@ function MessagesPage() {
       if (typeof document !== 'undefined' && document.hasFocus() && !document.hidden) {
         try {
           await markConversationRead(activeConversationId)
+          markConversationReadInCache(queryClient, activeConversationId)
         } catch {
           // Best-effort
         }
@@ -817,7 +624,7 @@ function MessagesPage() {
       window.removeEventListener('focus', handleWindowFocus)
       document.removeEventListener('visibilitychange', handleWindowFocus)
     }
-  }, [activeConversationId, isAuthenticated])
+  }, [activeConversationId, isAuthenticated, queryClient])
 
   useEffect(() => {
     if (!toast?.message) {
@@ -938,8 +745,8 @@ function MessagesPage() {
     const sentAt = messageItem.createdAt || new Date().toISOString()
     const sentPreview = messageItem.text?.trim() || (messageItem.media?.length ? t('messages.mediaPreview') : t('messages.noMessagesYet'))
 
-    setConversationsState((currentState) => {
-      const existingIndex = currentState.items.findIndex((conversation) => {
+    updateConversationsInCache(queryClient, (items) => {
+      const existingIndex = items.findIndex((conversation) => {
         if (normalizedConversationId && conversation.id === normalizedConversationId) {
           return true
         }
@@ -953,10 +760,10 @@ function MessagesPage() {
       })
 
       if (existingIndex === -1) {
-        return currentState
+        return items
       }
 
-      const nextItems = [...currentState.items]
+      const nextItems = [...items]
       const matchedConversation = nextItems[existingIndex]
 
       nextItems[existingIndex] = {
@@ -969,10 +776,7 @@ function MessagesPage() {
       const [updatedConversation] = nextItems.splice(existingIndex, 1)
       nextItems.unshift(updatedConversation)
 
-      return {
-        ...currentState,
-        items: nextItems,
-      }
+      return nextItems
     })
 
     if (normalizedConversationId) {
@@ -1206,12 +1010,7 @@ function MessagesPage() {
   async function handleMarkConversationRead(conversationId) {
     try {
       await markConversationRead(conversationId)
-      setConversationsState((currentState) => ({
-        ...currentState,
-        items: currentState.items.map((item) =>
-          item.id === conversationId ? { ...item, unreadCount: 0 } : item,
-        ),
-      }))
+      markConversationReadInCache(queryClient, conversationId)
       setOpenConversationMenuId('')
       setToast({ tone: 'success', message: t('messages.markReadSuccess') })
     } catch (error) {
@@ -1222,10 +1021,7 @@ function MessagesPage() {
   async function handleHideConversation(conversationId) {
     try {
       await hideConversation(conversationId)
-      setConversationsState((currentState) => ({
-        ...currentState,
-        items: currentState.items.filter((item) => item.id !== conversationId),
-      }))
+      removeConversationFromCache(queryClient, conversationId)
       if (activeConversationId === conversationId) {
         setActiveConversationId('')
         setMessagesState({ items: [], isLoading: false, error: '' })
@@ -1240,10 +1036,7 @@ function MessagesPage() {
   async function handleBlockConversation(conversationId) {
     try {
       await blockConversation(conversationId)
-      setConversationsState((currentState) => ({
-        ...currentState,
-        items: currentState.items.filter((item) => item.id !== conversationId),
-      }))
+      removeConversationFromCache(queryClient, conversationId)
       if (activeConversationId === conversationId) {
         setActiveConversationId('')
         setMessagesState({ items: [], isLoading: false, error: '' })
@@ -1264,7 +1057,7 @@ function MessagesPage() {
       return
     }
 
-    const socket = connectSocketClient()
+    const socket = getSocketClient()
 
     if (value.length === 0) {
       if (isMeTypingRef.current) {
@@ -1303,108 +1096,11 @@ function MessagesPage() {
     }, 3000)
   }
 
-  function formatVoiceDuration(seconds) {
-    const mins = Math.floor(seconds / 60)
-    const secs = seconds % 60
-    return `${mins < 10 ? '0' : ''}${mins}:${secs < 10 ? '0' : ''}${secs}`
-  }
-
-  async function startVoiceRecording() {
+  function startVoiceRecording() {
     if (isRecordingVoice || isSending || isOptimizingMedia || !activePeer) {
       return
     }
-
-    try {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        setToast({
-          tone: 'error',
-          message: 'Tarayıcınız ses kaydını desteklemiyor.',
-        })
-        return
-      }
-
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      audioStreamRef.current = stream
-
-      let mimeType = 'audio/webm;codecs=opus'
-      if (typeof MediaRecorder !== 'undefined') {
-        if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
-          mimeType = 'audio/webm;codecs=opus'
-        } else if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('audio/webm')) {
-          mimeType = 'audio/webm'
-        } else if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('audio/ogg;codecs=opus')) {
-          mimeType = 'audio/ogg;codecs=opus'
-        } else if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('audio/mp4')) {
-          mimeType = 'audio/mp4'
-        } else {
-          mimeType = ''
-        }
-      }
-
-      const options = mimeType ? { mimeType } : {}
-      const recorder = new MediaRecorder(stream, options)
-      mediaRecorderRef.current = recorder
-      audioChunksRef.current = []
-
-      recorder.ondataavailable = (event) => {
-        if (event.data && event.data.size > 0) {
-          audioChunksRef.current.push(event.data)
-        }
-      }
-
-      recorder.start(200)
-      recordingStartTimeRef.current = Date.now()
-      setIsRecordingVoice(true)
-      setRecordingDuration(0)
-
-      if (recordingTimerRef.current) clearInterval(recordingTimerRef.current)
-      recordingTimerRef.current = setInterval(() => {
-        const elapsed = Math.floor((Date.now() - recordingStartTimeRef.current) / 1000)
-        setRecordingDuration(elapsed)
-      }, 1000)
-    } catch (error) {
-      console.error('Microphone error:', error)
-      setToast({
-        tone: 'error',
-        message:
-          t('messages.microphonePermissionDenied', {
-            defaultValue:
-              'Mikrofon erişimi engellendi. Lütfen tarayıcı ayarlarından mikrofon iznini açın.',
-          }),
-      })
-    }
-  }
-
-  async function stopVoiceRecording(shouldSend = true) {
-    const recorder = mediaRecorderRef.current
-    if (!recorder || recorder.state === 'inactive') {
-      cleanupRecordingStreams()
-      setIsRecordingVoice(false)
-      return
-    }
-
-    const duration = Math.max(1, Math.round((Date.now() - recordingStartTimeRef.current) / 1000))
-    cleanupRecordingStreams()
-
-    recorder.onstop = async () => {
-      const mimeType = recorder.mimeType || 'audio/webm'
-      const audioBlob = new Blob(audioChunksRef.current, { type: mimeType })
-      audioChunksRef.current = []
-      setIsRecordingVoice(false)
-      setRecordingDuration(0)
-
-      if (shouldSend && audioBlob.size > 0 && activePeerId) {
-        const extension = mimeType.includes('mp4') ? 'm4a' : mimeType.includes('ogg') ? 'ogg' : 'webm'
-        const audioFile = new File([audioBlob], `voice-note-${Date.now()}.${extension}`, {
-          type: mimeType,
-          lastModified: Date.now(),
-        })
-
-        await handleSendVoiceMessage(audioFile, duration)
-      }
-    }
-
-    recorder.stop()
+    voiceRecorder.start()
   }
 
   async function handleSendVoiceMessage(file, duration) {
@@ -1430,23 +1126,19 @@ function MessagesPage() {
       })
 
       const sentMessage = response.messageItem
-      setMessagesState((currentState) => ({
-        ...currentState,
-        items: [
-          ...currentState.items,
-          {
-            _id: sentMessage.id || sentMessage._id,
-            conversation: sentMessage.conversationId || sentMessage.conversation,
-            sender: sentMessage.sender,
-            recipient: sentMessage.recipient,
-            text: sentMessage.text,
-            media: sentMessage.media || [],
-            replyTo: sentMessage.replyTo || null,
-            createdAt: sentMessage.createdAt,
-            readAt: sentMessage.readAt || null,
-          },
-        ],
-      }))
+      setMessagesState((currentState) =>
+        appendSentMessage(currentState, {
+          _id: sentMessage.id || sentMessage._id,
+          conversation: sentMessage.conversationId || sentMessage.conversation,
+          sender: sentMessage.sender,
+          recipient: sentMessage.recipient,
+          text: sentMessage.text,
+          media: sentMessage.media || [],
+          replyTo: sentMessage.replyTo || null,
+          createdAt: sentMessage.createdAt,
+          readAt: sentMessage.readAt || null,
+        }),
+      )
 
       setReplyingToMessage(null)
       upsertConversationAfterSend(sentMessage)
@@ -1482,7 +1174,7 @@ function MessagesPage() {
     }
     if (isMeTypingRef.current) {
       isMeTypingRef.current = false
-      const socket = connectSocketClient()
+      const socket = getSocketClient()
       socket.emit('typing:stop', {
         recipientId: activePeerId,
         conversationId: activeConversationId || null,
@@ -1519,23 +1211,19 @@ function MessagesPage() {
       })
       const payload = response.messageItem
 
-      setMessagesState((currentState) => ({
-        ...currentState,
-        items: [
-          ...currentState.items,
-          {
-            _id: payload.id || payload._id,
-            conversation: payload.conversationId || payload.conversation,
-            sender: payload.sender,
-            recipient: payload.recipient,
-            text: payload.text,
-            media: payload.media || [],
-            replyTo: payload.replyTo || null,
-            createdAt: payload.createdAt,
-            readAt: payload.readAt || null,
-          },
-        ],
-      }))
+      setMessagesState((currentState) =>
+        appendSentMessage(currentState, {
+          _id: payload.id || payload._id,
+          conversation: payload.conversationId || payload.conversation,
+          sender: payload.sender,
+          recipient: payload.recipient,
+          text: payload.text,
+          media: payload.media || [],
+          replyTo: payload.replyTo || null,
+          createdAt: payload.createdAt,
+          readAt: payload.readAt || null,
+        }),
+      )
 
       setMessageDraft('')
       setReplyingToMessage(null)
@@ -1667,254 +1355,33 @@ function MessagesPage() {
         mobileBleed
         mobileFlushTop
         hideHeaderOnMobile
+        // The floating AI button would sit on top of the message send button.
+        hideAiLauncher
       >
         <section className="h-full min-h-0 overflow-hidden border-y border-border bg-card shadow-sm md:rounded-lg md:border md:shadow-sm">
           <div className="grid h-full min-h-0 md:grid-cols-[340px_minmax(0,1fr)]">
             {(!isMobileViewport || !shouldShowMobileChat) ? (
-              <aside className="flex h-full min-h-0 flex-col border-r border-border">
-                {isMobileViewport ? (
-                  <div className="sticky top-0 z-10 border-b border-border bg-card">
-                    <div className="flex h-12 items-center gap-3 px-1">
-                      <button
-                        type="button"
-                        onClick={() => navigate(-1)}
-                        className="grid size-9 place-items-center rounded-full text-muted transition hover:bg-secondary hover:text-text"
-                        aria-label={t('messages.back')}
-                      >
-                        <BackIcon />
-                      </button>
-
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <p className="truncate text-sm font-semibold text-text">
-                            {t('messages.title')}
-                          </p>
-                          {totalUnreadCount ? (
-                            <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-semibold text-white">
-                              {totalUnreadCount}
-                            </span>
-                          ) : null}
-                        </div>
-                        <p className="truncate text-[11px] text-muted">
-                          {totalUnreadCount
-                            ? t('messages.unreadCount', { count: totalUnreadCount })
-                            : t('messages.allConversationsHere')}
-                        </p>
-                      </div>
-
-                      <div className="relative" data-conversation-search-shell="true">
-                        <button
-                          type="button"
-                          onClick={() => setShowConversationSearchOverlay(true)}
-                          className="grid size-9 place-items-center rounded-full text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-white"
-                          aria-label={t('messages.searchConversations')}
-                        >
-                          <SearchIcon />
-                        </button>
-
-                        {showConversationSearchOverlay ? (
-                          <div className="fixed inset-0 z-[60] bg-white dark:bg-zinc-950">
-                            <div className="flex h-12 items-center gap-3 border-b border-zinc-200 px-3 dark:border-zinc-800">
-                              <button
-                                type="button"
-                                onClick={() => setShowConversationSearchOverlay(false)}
-                                className="grid size-9 place-items-center rounded-full text-muted transition hover:bg-secondary hover:text-text"
-                                aria-label={t('messages.closeSearch')}
-                              >
-                                <BackIcon />
-                              </button>
-                              <div className="flex h-9 flex-1 items-center gap-3 rounded-lg border border-border bg-secondary px-4">
-                                <SearchIcon />
-                                <input
-                                  autoFocus
-                                  type="text"
-                                  value={searchValue}
-                                  onChange={(event) => setSearchValue(event.target.value)}
-                                  placeholder={t('messages.searchConversations')}
-                                  className="w-full bg-transparent text-sm text-text outline-none placeholder:text-muted"
-                                />
-                              </div>
-                            </div>
-                          </div>
-                        ) : null}
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="border-b border-border px-4 py-4">
-                    <div className="rounded-lg border border-border bg-secondary px-4 py-3">
-                      <div className="flex items-center gap-3">
-                        <span className="text-soft">
-                          <SearchIcon />
-                        </span>
-                        <input
-                          type="text"
-                          value={searchValue}
-                          onChange={(event) => setSearchValue(event.target.value)}
-                          placeholder={t('messages.searchConversations')}
-                          className="w-full bg-transparent text-sm text-text outline-none placeholder:text-muted"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {conversationsState.error ? (
-                  <div className="px-4 py-3 text-sm text-rose-600">{conversationsState.error}</div>
-                ) : null}
-
-                <div className="min-h-0 flex-1 overflow-y-auto px-0 py-1">
-                  {conversationsState.isLoading ? (
-                    <div className="space-y-3">
-                      {Array.from({ length: 7 }).map((_, index) => (
-                        <div
-                          key={`conversation-skeleton-${index}`}
-                          className="h-[78px] animate-pulse rounded-[24px] bg-secondary"
-                        />
-                      ))}
-                    </div>
-                  ) : null}
-
-                  {!conversationsState.isLoading && !filteredConversations.length ? (
-                    <div className="rounded-[24px] border border-dashed border-border px-4 py-5 text-sm text-muted">
-                      {t('messages.emptyConversations')}
-                    </div>
-                  ) : null}
-
-                  <div className="space-y-0.5">
-                    {filteredConversations.map((conversation) => {
-                      const peer = getConversationPeer(conversation)
-                      const peerId = peer?._id?.toString() || peer?.id?.toString() || ''
-                      const isPeerOnline = Boolean(peerId && onlineUserIds.has(peerId))
-                      const isActive = conversation.id === activeConversationId && shouldShowMobileChat
-
-                      return (
-                        <div
-                          key={conversation.id}
-                          className={`flex items-center gap-2 border-b border-border px-2 py-2 transition ${
-                            isActive
-                              ? 'bg-secondary cursor-pointer text-text '
-                              : 'hover:bg-secondary'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => openConversation(conversation.id)}
-                            className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg px-1 py-1 text-left"
-                          >
-                            <div className="relative shrink-0">
-                              <UserAvatar
-                                user={peer}
-                                className={`size-13 ${
-                                  isActive
-                                    ? 'bg-[rgb(var(--color-card)/0.15)] text-inverse'
-                                    : 'bg-primary text-inverse'
-                                }`}
-                                textClassName="text-sm font-semibold"
-                              />
-                              {isPeerOnline ? (
-                                <span
-                                  className="absolute bottom-0 right-0 size-3 rounded-full bg-emerald-500 ring-2 ring-card shadow-sm"
-                                  title={t('messages.presence.online', { defaultValue: 'Çevrimiçi' })}
-                                />
-                              ) : null}
-                              {conversation.unreadCount ? (
-                                <span className="absolute -right-1 -top-1 grid min-h-5 min-w-5 place-items-center rounded-full bg-rose-500 px-1 text-[10px] font-semibold text-white">
-                                  {conversation.unreadCount > 99 ? '99+' : conversation.unreadCount}
-                                </span>
-                              ) : null}
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center justify-between gap-3">
-                                <p className="flex min-w-0 items-center gap-1 text-sm font-semibold"><span className="truncate">{getFullName(peer)}</span><VerifiedBadge user={peer} size="xs" /></p>
-                                <span
-                                  className={`shrink-0 text-[11px] ${
-                                    isActive
-                                      ? 'text-muted'
-                                      : 'text-soft'
-                                  }`}
-                                >
-                                  {conversation.lastMessageAt
-                                    ? formatClockTime(conversation.lastMessageAt)
-                                    : '--:--'}
-                                </span>
-                              </div>
-                              <p
-                                className={`mt-1 truncate text-sm ${
-                                  isActive
-                                    ? 'text-muted'
-                                    : 'text-muted'
-                                }`}
-                              >
-                                {typingUsersMap[peerId] ? (
-                                  <span className="inline-flex items-center gap-1.5 font-medium text-emerald-600 dark:text-emerald-400">
-                                    <span className="italic">{t('messages.typing', { defaultValue: 'Yazıyor...' })}</span>
-                                    <span className="inline-flex items-center gap-0.5">
-                                      <span className="size-1 rounded-full bg-emerald-500 animate-bounce [animation-delay:-0.3s]" />
-                                      <span className="size-1 rounded-full bg-emerald-500 animate-bounce [animation-delay:-0.15s]" />
-                                      <span className="size-1 rounded-full bg-emerald-500 animate-bounce" />
-                                    </span>
-                                  </span>
-                                ) : (
-                                  conversation.lastMessagePreview || t('messages.noMessagesYet')
-                                )}
-                              </p>
-                            </div>
-                          </button>
-
-                          <div className="relative shrink-0" data-conversation-menu-shell="true">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setOpenConversationMenuId((current) =>
-                                  current === conversation.id ? '' : conversation.id,
-                                )
-                              }
-                              className={`grid size-10 place-items-center cursor-pointer rounded-full transition ${
-                                isActive
-                                  ? 'text-muted hover:bg-[rgb(var(--color-card)/0.1)]'
-                                  : 'text-soft hover:bg-secondary hover:text-text'
-                              }`}
-                              aria-label={t('messages.conversationActions')}
-                            >
-                              <MoreIcon />
-                            </button>
-
-                            {openConversationMenuId === conversation.id ? (
-                              <div className="absolute right-0 top-[calc(100%+8px)] z-20 w-[190px] overflow-hidden rounded-lg border border-border bg-card py-2 shadow-[0_24px_60px_rgba(15,23,42,0.18)]">
-                                <button
-                                  type="button"
-                                  onClick={() => handleMarkConversationRead(conversation.id)}
-                                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-text transition hover:bg-secondary"
-                                >
-                                  <CheckIcon />
-                                  <span>{t('messages.markRead')}</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleHideConversation(conversation.id)}
-                                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-text transition hover:bg-secondary"
-                                >
-                                  <TrashIcon />
-                                  <span>{t('messages.deleteConversation')}</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleBlockConversation(conversation.id)}
-                                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-rose-600 transition hover:bg-rose-50 dark:hover:bg-zinc-900"
-                                >
-                                  <InfoIcon />
-                                  <span>{t('messages.block')}</span>
-                                </button>
-                              </div>
-                            ) : null}
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
-              </aside>
+              <ConversationSidebar
+                activeConversationId={activeConversationId}
+                conversationsState={conversationsState}
+                filteredConversations={filteredConversations}
+                handleBlockConversation={handleBlockConversation}
+                handleHideConversation={handleHideConversation}
+                handleMarkConversationRead={handleMarkConversationRead}
+                isMobileViewport={isMobileViewport}
+                navigate={navigate}
+                onlineUserIds={onlineUserIds}
+                openConversation={openConversation}
+                openConversationMenuId={openConversationMenuId}
+                searchValue={searchValue}
+                setOpenConversationMenuId={setOpenConversationMenuId}
+                setSearchValue={setSearchValue}
+                setShowConversationSearchOverlay={setShowConversationSearchOverlay}
+                shouldShowMobileChat={shouldShowMobileChat}
+                showConversationSearchOverlay={showConversationSearchOverlay}
+                totalUnreadCount={totalUnreadCount}
+                typingUsersMap={typingUsersMap}
+              />
             ) : null}
 
             {shouldShowMobileChat ? (
@@ -1923,307 +1390,30 @@ function MessagesPage() {
                 onTouchStart={handleMobileTouchStart}
                 onTouchEnd={handleMobileTouchEnd}
               >
-                <div className="sticky top-0 z-10 border-b border-border bg-card">
-                  {activePeer ? (
-                    isMobileViewport ? (
-                      <div className="relative h-12 px-1">
-                        <div className="flex h-full items-center gap-3">
-                          <button
-                            type="button"
-                            onClick={handleBackToInbox}
-                            className="grid size-9 place-items-center rounded-full text-muted transition hover:bg-secondary hover:text-text"
-                            aria-label={t('messages.backToInbox')}
-                          >
-                            <BackIcon />
-                          </button>
-
-                          <Link
-                            to={`/${lang}/u/${activePeer.username}`}
-                            className="flex min-w-0 flex-1 items-center gap-2.5"
-                          >
-                            <div className="relative shrink-0">
-                              <UserAvatar
-                                user={activePeer}
-                                className="size-8 shrink-0 bg-primary text-inverse"
-                                textClassName="text-xs font-semibold"
-                              />
-                              {isActivePeerOnline ? (
-                                <span
-                                  className="absolute bottom-0 right-0 size-2.5 rounded-full bg-emerald-500 ring-2 ring-card"
-                                  title={t('messages.presence.online', { defaultValue: 'Çevrimiçi' })}
-                                />
-                              ) : null}
-                            </div>
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-semibold text-text">
-                                <span className="flex items-center gap-1">{getFullName(activePeer)} <VerifiedBadge user={activePeer} size="xs" /></span>
-                              </p>
-                              <p className="truncate text-[11px] text-muted">
-                                {isPeerTyping ? (
-                                  <span className="text-primary font-medium inline-flex items-center gap-1">
-                                    {t('messages.typing', { defaultValue: 'Yazıyor...' })}
-                                    <span className="inline-flex gap-0.5">
-                                      <span className="size-1 rounded-full bg-primary animate-bounce [animation-delay:-0.3s]"></span>
-                                      <span className="size-1 rounded-full bg-primary animate-bounce [animation-delay:-0.15s]"></span>
-                                      <span className="size-1 rounded-full bg-primary animate-bounce"></span>
-                                    </span>
-                                  </span>
-                                ) : (
-                                  <span className={`inline-flex items-center gap-1 ${isActivePeerOnline ? 'text-emerald-600 dark:text-emerald-400 font-medium' : ''}`}>
-                                    {isActivePeerOnline ? <span className="size-1.5 rounded-full bg-emerald-500 inline-block" /> : null}
-                                    {activePresenceLabel}
-                                  </span>
-                                )}
-                              </p>
-                            </div>
-                          </Link>
-
-                          <button
-                            type="button"
-                            onClick={handleStartVoiceCall}
-                            disabled={callState !== 'idle'}
-                            className="grid size-9 cursor-pointer place-items-center rounded-full text-muted transition hover:bg-secondary hover:text-text disabled:opacity-40 disabled:cursor-not-allowed"
-                            aria-label={t('calling.voiceCall', { defaultValue: 'Sesli Arama' })}
-                            title={t('calling.voiceCall', { defaultValue: 'Sesli Arama' })}
-                          >
-                            <PhoneIcon className="size-4" />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={handleStartVideoCall}
-                            disabled={callState !== 'idle'}
-                            className="grid size-9 cursor-pointer place-items-center rounded-full text-muted transition hover:bg-secondary hover:text-text disabled:opacity-40 disabled:cursor-not-allowed"
-                            aria-label={t('calling.videoCall', { defaultValue: 'Görüntülü Arama' })}
-                            title={t('calling.videoCall', { defaultValue: 'Görüntülü Arama' })}
-                          >
-                            <VideoIcon className="size-4" />
-                          </button>
-
-                          <div className="relative">
-                            <button
-                              type="button"
-                              onClick={() => setShowChatMenu((current) => !current)}
-                              className="grid size-9 place-items-center rounded-full text-muted transition hover:bg-secondary hover:text-text"
-                              aria-label={t('messages.conversationActions')}
-                            >
-                              <MoreIcon />
-                            </button>
-
-                            {showChatMenu ? (
-                              <div className="absolute right-0 top-[calc(100%+8px)] z-20 w-[190px] overflow-hidden rounded-lg border border-border bg-card py-2 shadow-[0_24px_60px_rgba(15,23,42,0.18)]">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    handleMarkConversationRead(activeConversationId)
-                                    setShowChatMenu(false)
-                                  }}
-                                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-text transition hover:bg-secondary"
-                                >
-                                  <CheckIcon />
-                                  <span>{t('messages.markRead')}</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    handleHideConversation(activeConversationId)
-                                    setShowChatMenu(false)
-                                  }}
-                                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-text transition hover:bg-secondary"
-                                >
-                                  <TrashIcon />
-                                  <span>{t('messages.deleteConversation')}</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    handleBlockConversation(activeConversationId)
-                                    setShowChatMenu(false)
-                                  }}
-                                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-rose-600 transition hover:bg-rose-50 dark:hover:bg-zinc-900"
-                                >
-                                  <InfoIcon />
-                                  <span>{t('messages.block')}</span>
-                                </button>
-                              </div>
-                            ) : null}
-                          </div>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="space-y-3 px-4 py-4">
-                        <div className="flex items-center gap-3">
-                          <Link
-                            to={`/${lang}/u/${activePeer.username}`}
-                            className="flex min-w-0 flex-1 items-center gap-3 "
-                          >
-                            <div className="relative shrink-0">
-                              <UserAvatar
-                                user={activePeer}
-                                className="size-12 shrink-0 bg-primary text-inverse"
-                                textClassName="text-sm font-semibold"
-                              />
-                              {isActivePeerOnline ? (
-                                <span
-                                  className="absolute bottom-0.5 right-0.5 size-3.5 rounded-full bg-emerald-500 ring-2 ring-card shadow-sm"
-                                  title={t('messages.presence.online', { defaultValue: 'Çevrimiçi' })}
-                                />
-                              ) : null}
-                            </div>
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-semibold text-text">
-                                <span className="flex items-center gap-1">{getFullName(activePeer)} <VerifiedBadge user={activePeer} size="xs" /></span>
-                              </p>
-                              <p className="truncate text-xs text-muted">
-                                {isPeerTyping ? (
-                                  <span className="text-primary font-medium inline-flex items-center gap-1">
-                                    {t('messages.typing', { defaultValue: 'Yazıyor...' })}
-                                    <span className="inline-flex gap-0.5">
-                                      <span className="size-1 rounded-full bg-primary animate-bounce [animation-delay:-0.3s]"></span>
-                                      <span className="size-1 rounded-full bg-primary animate-bounce [animation-delay:-0.15s]"></span>
-                                      <span className="size-1 rounded-full bg-primary animate-bounce"></span>
-                                    </span>
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center gap-1.5">
-                                    <span>@{activePeer.username}</span>
-                                    <span>•</span>
-                                    <span className={`inline-flex items-center gap-1 ${isActivePeerOnline ? 'text-emerald-600 dark:text-emerald-400 font-medium' : ''}`}>
-                                      {isActivePeerOnline ? <span className="size-1.5 rounded-full bg-emerald-500 inline-block" /> : null}
-                                      {activePresenceLabel}
-                                    </span>
-                                  </span>
-                                )}
-                              </p>
-                            </div>
-                          </Link>
-
-                          <button
-                            type="button"
-                            onClick={handleStartVoiceCall}
-                            disabled={callState !== 'idle'}
-                            className="grid size-11 cursor-pointer place-items-center rounded-full text-muted transition hover:bg-secondary hover:text-text disabled:opacity-40 disabled:cursor-not-allowed"
-                            aria-label={t('calling.voiceCall', { defaultValue: 'Sesli Arama' })}
-                            title={t('calling.voiceCall', { defaultValue: 'Sesli Arama' })}
-                          >
-                            <PhoneIcon className="size-5" />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={handleStartVideoCall}
-                            disabled={callState !== 'idle'}
-                            className="grid size-11 cursor-pointer place-items-center rounded-full text-muted transition hover:bg-secondary hover:text-text disabled:opacity-40 disabled:cursor-not-allowed"
-                            aria-label={t('calling.videoCall', { defaultValue: 'Görüntülü Arama' })}
-                            title={t('calling.videoCall', { defaultValue: 'Görüntülü Arama' })}
-                          >
-                            <VideoIcon className="size-5" />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setShowMessageSearch((current) => !current)}
-                            className={`grid size-11 cursor-pointer place-items-center rounded-full transition ${
-                              showMessageSearch
-                                ? 'bg-primary text-inverse'
-                                : 'text-muted hover:bg-secondary hover:text-text'
-                            }`}
-                            aria-label={t('messages.searchMessages')}
-                            title={t('messages.searchMessages')}
-                          >
-                            <SearchIcon />
-                          </button>
-
-                          <div className="relative">
-                            <button
-                              type="button"
-                              onClick={() => setShowChatMenu((current) => !current)}
-                              className={`grid size-11 place-items-center cursor-pointer rounded-full transition ${
-                                showChatMenu
-                                ? 'bg-primary text-inverse'
-                                : 'text-muted hover:bg-secondary hover:text-text'
-                              }`}
-                              aria-label={t('messages.conversationDetails')}
-                              title={t('messages.conversationDetails')}
-                            >
-                              <InfoIcon />
-                            </button>
-
-                            {showChatMenu ? (
-                              <div className="absolute right-0 top-[calc(100%+10px)] z-20 w-[280px] rounded-[24px] border border-border bg-card p-3 shadow-[0_24px_60px_rgba(15,23,42,0.18)]">
-                                <div className="flex items-center gap-3 rounded-[20px] bg-secondary p-3">
-                                  <UserAvatar
-                                    user={activePeer}
-                                    className="size-12 shrink-0 bg-primary text-inverse"
-                                    textClassName="text-sm font-semibold"
-                                  />
-                                  <div className="min-w-0">
-                                    <p className="truncate text-sm font-semibold text-text">
-                                      <span className="flex items-center gap-1">{getFullName(activePeer)} <VerifiedBadge user={activePeer} size="xs" /></span>
-                                    </p>
-                                    <p className="truncate text-xs text-muted">
-                                      @{activePeer.username}
-                                    </p>
-                                  </div>
-                                </div>
-
-                                <div className="mt-3 space-y-2 text-sm text-muted">
-                                  <div className="rounded-[18px] border border-border px-3 py-2">
-                                    {t('messages.lastMessage')}{' '}
-                                    <span className="font-medium text-text">
-                                      {activeConversation?.lastMessageAt
-                                        ? formatClockTime(activeConversation.lastMessageAt)
-                                        : '--:--'}
-                                    </span>
-                                  </div>
-                                  <div className="rounded-[18px] border border-border px-3 py-2">
-                                    {t('messages.visibleMessages')}{' '}
-                                    <span className="font-medium text-text">
-                                      {matchedMessagesCount}
-                                    </span>
-                                  </div>
-                                  <Link
-                                    to={`/${lang}/u/${activePeer.username}`}
-                                    className="flex items-center justify-between rounded-[18px] px-3 py-2 transition hover:bg-secondary"
-                                    onClick={() => setShowChatMenu(false)}
-                                  >
-                                    <span>{t('messages.viewProfile')}</span>
-                                    <span className="text-zinc-400">→</span>
-                                  </Link>
-                                </div>
-                              </div>
-                            ) : null}
-                          </div>
-                        </div>
-
-                        {showMessageSearch ? (
-                          <div className="rounded-[22px] border border-border bg-secondary px-4 py-3">
-                            <div className="flex items-center gap-3">
-                              <span className="text-soft">
-                                <SearchIcon />
-                              </span>
-                              <input
-                                autoFocus
-                                type="text"
-                                value={messageSearchValue}
-                                onChange={(event) => setMessageSearchValue(event.target.value)}
-                                placeholder={t('messages.searchThisConversation')}
-                                className="w-full bg-transparent text-sm text-text outline-none placeholder:text-muted"
-                              />
-                              <span className="text-[11px] text-soft">
-                                {matchedMessagesCount}
-                              </span>
-                            </div>
-                          </div>
-                        ) : null}
-                      </div>
-                    )
-                  ) : (
-                    <div className="flex h-full items-center justify-center text-sm text-muted">
-                      {t('messages.selectConversation')}
-                    </div>
-                  )}
-                </div>
+                <ChatHeader
+                  activeConversation={activeConversation}
+                  activeConversationId={activeConversationId}
+                  activePeer={activePeer}
+                  activePresenceLabel={activePresenceLabel}
+                  callState={callState}
+                  handleBackToInbox={handleBackToInbox}
+                  handleBlockConversation={handleBlockConversation}
+                  handleHideConversation={handleHideConversation}
+                  handleMarkConversationRead={handleMarkConversationRead}
+                  handleStartVideoCall={handleStartVideoCall}
+                  handleStartVoiceCall={handleStartVoiceCall}
+                  isActivePeerOnline={isActivePeerOnline}
+                  isMobileViewport={isMobileViewport}
+                  isPeerTyping={isPeerTyping}
+                  lang={lang}
+                  matchedMessagesCount={matchedMessagesCount}
+                  messageSearchValue={messageSearchValue}
+                  setMessageSearchValue={setMessageSearchValue}
+                  setShowChatMenu={setShowChatMenu}
+                  setShowMessageSearch={setShowMessageSearch}
+                  showChatMenu={showChatMenu}
+                  showMessageSearch={showMessageSearch}
+                />
 
                 <div
                   ref={messagesViewportRef}
@@ -2352,313 +1542,39 @@ function MessagesPage() {
                   </div>
                 </div>
 
-                <div
-                  ref={composerRef}
-                  className={`border-t border-border bg-card px-4 ${
-                    isMobileViewport
-                      ? 'fixed inset-x-0 z-20 py-[7px]'
-                      : 'py-2 md:sticky md:bottom-0'
-                  }`}
-                  style={mobileComposerStyle}
-                >
-                  {replyingToMessage ? (
-                    <div className={`${isMobileViewport ? 'mx-1 mb-2 mt-1' : 'mb-2'} flex items-center justify-between rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-xs`}>
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="text-primary font-semibold shrink-0">
-                          <ReplyIcon className="size-4" />
-                        </div>
-                        <div className="min-w-0">
-                          <span className="font-semibold text-text truncate block">
-                            {t('messages.replyingTo', {
-                              name:
-                                (replyingToMessage.sender === user?.id || replyingToMessage.sender?._id === user?.id)
-                                  ? t('common.you', { defaultValue: 'Siz' })
-                                  : getFullName(activePeer),
-                            })}
-                          </span>
-                          <p className="truncate text-muted text-[11px]">
-                            {replyingToMessage.text || (replyingToMessage.media?.length ? `[${t('messages.mediaPreview')}]` : '')}
-                          </p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={handleCancelReply}
-                        className="grid size-6 place-items-center rounded-full text-muted transition hover:bg-secondary hover:text-text shrink-0"
-                        aria-label={t('messages.cancelReply')}
-                        title={t('messages.cancelReply')}
-                      >
-                        <CloseIcon />
-                      </button>
-                    </div>
-                  ) : null}
-
-                  {sendError ? (
-                    <div className={`${isMobileViewport ? 'mx-1 mb-2 mt-2' : 'mb-3'} rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-600 dark:border-rose-900/60 dark:bg-rose-950/30`}>
-                      {sendError}
-                    </div>
-                  ) : null}
-                  {isOptimizingMedia ? (
-                    <div className={`${isMobileViewport ? 'mx-1 mb-2 mt-2' : 'mb-3'} rounded-2xl border border-border bg-secondary px-4 py-2 text-xs text-muted`}>
-                      {t('messages.optimizingMedia')}
-                    </div>
-                  ) : null}
-
-                  {isSending && messageFiles.length > 0 ? (
-                    <div className={`${isMobileViewport ? 'mx-1 mb-2 mt-2' : 'mb-3'} rounded-2xl border border-border bg-secondary p-3 shadow-sm transition-all duration-300`}>
-                      <div className="flex items-center justify-between text-xs font-medium text-text mb-1.5">
-                        <div className="flex items-center gap-2">
-                          <span className="inline-block size-3.5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-                          <span>{t('messages.uploadingMedia', { defaultValue: 'Medyalar yükleniyor...' })}</span>
-                        </div>
-                        <span className="font-semibold text-primary">%{uploadProgress}</span>
-                      </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-border">
-                        <div
-                          className="h-full rounded-full bg-primary transition-all duration-200 ease-out"
-                          style={{ width: `${Math.max(4, uploadProgress)}%` }}
-                        />
-                      </div>
-                    </div>
-                  ) : null}
-
-                  {messagePreviews.length ? (
-                    <div className={`${isMobileViewport ? 'absolute bottom-[calc(100%+8px)] left-2 right-2 z-10 flex overflow-x-auto rounded-[18px] border border-border bg-[rgb(var(--color-card)/0.96)] px-2 py-2 shadow-lg backdrop-blur' : 'mb-3 flex flex-wrap gap-2'}`}>
-                      {messagePreviews.map((item) => (
-                        <div
-                          key={item.id}
-                          className="relative h-16 w-16 overflow-hidden rounded-[16px] border border-border bg-secondary"
-                        >
-                          {item.type === 'video' ? (
-                            <video
-                              src={item.url}
-                              className="h-full w-full object-cover"
-                              muted
-                              playsInline
-                            />
-                          ) : (
-                            <img
-                              src={item.url}
-                              alt={item.name}
-                              className="h-full w-full object-cover"
-                            />
-                          )}
-                          {isSending ? (
-                            <div className="absolute inset-0 grid place-items-center bg-black/40 backdrop-blur-[1px]">
-                              <span className="text-[11px] font-bold text-white">%{uploadProgress}</span>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => removePreview(item.id)}
-                              className="absolute right-1 top-1 grid size-5 place-items-center rounded-full bg-black/72 text-white transition hover:bg-black/85"
-                              aria-label={t('messages.removeMedia')}
-                              title={t('messages.removeMedia')}
-                            >
-                              <CloseIcon />
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  ) : null}
-
-                  <div className={`rounded-lg border border-border bg-secondary shadow-sm transition mb-2 focus-within:border-border-strong focus-within:bg-card ${isMobileViewport ? 'min-h-[46px] px-3 py-0' : 'px-3 py-0'}`}>
-                    <div className="flex min-h-[42px] items-end gap-2">
-                      <input
-                        ref={imageInputRef}
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        onChange={handleSelectImages}
-                        className="hidden"
-                      />
-                      <input
-                        ref={videoInputRef}
-                        type="file"
-                        accept="video/*"
-                        onChange={handleSelectVideo}
-                        className="hidden"
-                      />
-
-                      <div className="relative flex items-center gap-1 pb-1" data-attachment-menu-shell="true">
-                        <button
-                          type="button"
-                          onClick={() => setShowAttachmentMenu((current) => !current)}
-                          disabled={!activePeer || isSending || isOptimizingMedia || isRecordingVoice}
-                          className={`grid place-items-center rounded-full text-muted transition hover:bg-secondary-hover hover:text-text disabled:cursor-not-allowed disabled:opacity-40 ${
-                            isMobileViewport ? 'size-8' : 'size-11'
-                          }`}
-                          aria-label={t('messages.addMedia')}
-                          title={t('messages.addMedia')}
-                        >
-                          <PlusIcon />
-                        </button>
-
-                        {showAttachmentMenu ? (
-                          <div className="absolute bottom-[calc(100%+10px)] left-0 z-20 w-[180px] overflow-hidden rounded-[20px] border border-border bg-card py-2 shadow-[0_24px_60px_rgba(15,23,42,0.18)]">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setShowAttachmentMenu(false)
-                                imageInputRef.current?.click()
-                              }}
-                              className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-text transition hover:bg-secondary"
-                            >
-                              <PhotoIcon />
-                              <span>{t('messages.photo')}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setShowAttachmentMenu(false)
-                                videoInputRef.current?.click()
-                              }}
-                              className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-text transition hover:bg-secondary"
-                            >
-                              <VideoIcon />
-                              <span>{t('messages.video')}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setShowAttachmentMenu(false)
-                                startVoiceRecording()
-                              }}
-                              className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-text transition hover:bg-secondary"
-                            >
-                              <MicrophoneIcon />
-                              <span>{t('messages.voiceMessage', { defaultValue: 'Sesli mesaj' })}</span>
-                            </button>
-                          </div>
-                        ) : null}
-                      </div>
-
-                      {isRecordingVoice ? (
-                        <div className="flex flex-1 items-center justify-between gap-2 py-1.5 min-h-[42px] px-1">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="relative flex size-3">
-                              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
-                              <span className="relative inline-flex rounded-full size-3 bg-rose-500" />
-                            </span>
-                            <span className="text-xs font-mono font-bold text-rose-600 dark:text-rose-400">
-                              {formatVoiceDuration(recordingDuration)}
-                            </span>
-                            <div className="flex items-center gap-1">
-                              <span className="h-2 w-0.5 rounded-full bg-rose-500/60 animate-pulse" />
-                              <span className="h-4 w-0.5 rounded-full bg-rose-500 animate-pulse [animation-delay:-0.2s]" />
-                              <span className="h-3 w-0.5 rounded-full bg-rose-500/80 animate-pulse [animation-delay:-0.4s]" />
-                              <span className="h-5 w-0.5 rounded-full bg-rose-500 animate-pulse" />
-                              <span className="h-2.5 w-0.5 rounded-full bg-rose-500/70 animate-pulse [animation-delay:-0.1s]" />
-                            </div>
-                            <span className="text-xs text-muted truncate hidden sm:inline">
-                              {t('messages.recordingVoice', { defaultValue: 'Ses kaydediliyor...' })}
-                            </span>
-                          </div>
-
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={cancelVoiceRecording}
-                              className="flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
-                              title={t('messages.cancelRecording', { defaultValue: 'İptal' })}
-                            >
-                              <TrashIcon className="size-3.5" />
-                              <span className="hidden sm:inline">{t('messages.cancelRecording', { defaultValue: 'İptal' })}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => stopVoiceRecording(true)}
-                              className="grid size-8 place-items-center rounded-full bg-primary text-inverse shadow-md shadow-primary/25 hover:bg-primary-hover active:scale-95 transition cursor-pointer"
-                              title={t('messages.sendVoice', { defaultValue: 'Gönder' })}
-                            >
-                              <SendIcon className="size-4" />
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          <textarea
-                            ref={textareaRef}
-                            rows={1}
-                            value={messageDraft}
-                            onChange={handleDraftChange}
-                            onKeyDown={handleMessageKeyDown}
-                            onFocus={() => {
-                              if (isMobileViewport) {
-                                if (window.scrollY !== 0) {
-                                  window.scrollTo(0, 0)
-                                }
-                                setTimeout(() => {
-                                  scrollMessagesToBottom()
-                                }, 120)
-                              }
-                            }}
-                            disabled={!activePeer || isOptimizingMedia}
-                            placeholder={t('messages.placeholder')}
-                            className={`max-h-[140px] flex-1 resize-none overflow-y-auto bg-transparent px-2 leading-6 text-text outline-none placeholder:text-muted disabled:cursor-not-allowed ${
-                              isMobileViewport ? 'min-h-[24px] py-[10px] text-[16px]' : 'min-h-[44px] py-2 text-sm'
-                            }`}
-                          />
-
-                          {!messageDraft.trim() && !messageFiles.length ? (
-                            <button
-                              type="button"
-                              onClick={startVoiceRecording}
-                              disabled={!activePeer || isSending || isOptimizingMedia}
-                              className={`grid place-items-center rounded-full transition-all duration-200 bg-secondary text-text hover:bg-primary hover:text-inverse cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${
-                                isMobileViewport ? 'size-9 mb-1' : 'size-10 mb-1'
-                              }`}
-                              aria-label={t('messages.recordVoice', { defaultValue: 'Sesli mesaj kaydet' })}
-                              title={t('messages.recordVoice', { defaultValue: 'Sesli mesaj kaydet' })}
-                            >
-                              <MicrophoneIcon className={isMobileViewport ? 'size-4.5' : 'size-5'} />
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onPointerDown={(event) => {
-                                if (isMobileViewport) {
-                                  event.preventDefault()
-                                }
-                              }}
-                              onMouseDown={(event) => {
-                                if (isMobileViewport) {
-                                  event.preventDefault()
-                                }
-                              }}
-                              onTouchStart={(event) => {
-                                if (isMobileViewport) {
-                                  event.preventDefault()
-                                }
-                              }}
-                              onClick={handleSendMessage}
-                              disabled={
-                                !activePeer ||
-                                isSending ||
-                                isOptimizingMedia ||
-                                (!messageDraft.trim() && !messageFiles.length)
-                              }
-                              className={`grid place-items-center rounded-full transition-all duration-200 ${
-                                !activePeer ||
-                                isSending ||
-                                isOptimizingMedia ||
-                                (!messageDraft.trim() && !messageFiles.length)
-                                  ? 'cursor-not-allowed bg-secondary-hover text-soft opacity-60'
-                                  : 'bg-primary text-inverse shadow-md shadow-primary/25 hover:scale-105 active:scale-95 hover:bg-primary-hover'
-                              } ${isMobileViewport ? 'size-9 mb-1' : 'size-10 mb-1'}`}
-                              aria-label={t('messages.sendMessage')}
-                              title={t('messages.sendMessage')}
-                            >
-                              <SendIcon className={isMobileViewport ? 'size-4.5' : 'size-5'} />
-                            </button>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                </div>
+                <MessageComposer
+                  activePeer={activePeer}
+                  cancelVoiceRecording={cancelVoiceRecording}
+                  composerRef={composerRef}
+                  handleCancelReply={handleCancelReply}
+                  handleDraftChange={handleDraftChange}
+                  handleMessageKeyDown={handleMessageKeyDown}
+                  handleSelectImages={handleSelectImages}
+                  handleSelectVideo={handleSelectVideo}
+                  handleSendMessage={handleSendMessage}
+                  imageInputRef={imageInputRef}
+                  isMobileViewport={isMobileViewport}
+                  isOptimizingMedia={isOptimizingMedia}
+                  isRecordingVoice={isRecordingVoice}
+                  isSending={isSending}
+                  messageDraft={messageDraft}
+                  messageFiles={messageFiles}
+                  messagePreviews={messagePreviews}
+                  mobileComposerStyle={mobileComposerStyle}
+                  recordingDuration={recordingDuration}
+                  removePreview={removePreview}
+                  replyingToMessage={replyingToMessage}
+                  scrollMessagesToBottom={scrollMessagesToBottom}
+                  sendError={sendError}
+                  setShowAttachmentMenu={setShowAttachmentMenu}
+                  showAttachmentMenu={showAttachmentMenu}
+                  startVoiceRecording={startVoiceRecording}
+                  stopVoiceRecording={stopVoiceRecording}
+                  textareaRef={textareaRef}
+                  uploadProgress={uploadProgress}
+                  user={user}
+                  videoInputRef={videoInputRef}
+                />
               </div>
             ) : null}
           </div>
