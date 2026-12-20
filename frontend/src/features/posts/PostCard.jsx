@@ -41,23 +41,19 @@ import {
   getFullName,
 } from '../../utils/social.js'
 import {
-  BookmarkIcon,
   CloseIcon,
-  CommentIcon,
   ExpandIcon,
   EyeIcon,
-  HeartIcon,
   MoreIcon,
-  ShareIcon,
   VolumeOffIcon,
   VolumeOnIcon,
 } from './PostCardIcons.jsx'
 import { PhotoIcon, VideoIcon } from './PostComposerIcons.jsx'
-import { InlineActionButton, LoopVerticalActionButton } from './components/PostCardButtons.jsx'
+import { PostActionBar, PostActionRail, RailIconButton } from './components/PostActionBar.jsx'
+import { applyOptimisticToggle, formatCompactCount } from './actions/postActionModel.js'
 import PostCardLightbox from './components/PostCardLightbox.jsx'
 import PostCardHeader from './components/PostCardHeader.jsx'
 import PostCardBody from './components/PostCardBody.jsx'
-import PostCardActions from './components/PostCardActions.jsx'
 import MediaGallery from './MediaGallery.jsx'
 import {
   findCommentById,
@@ -141,19 +137,6 @@ function getCollapsedInlineText(content, limit, maxLines = Infinity) {
   }
 
   return `${sliced.trim()} ...`
-}
-
-function formatViewCount(value, locale = 'tr-TR') {
-  const numericValue = Number(value || 0)
-
-  if (numericValue < 1000) {
-    return numericValue.toLocaleString(locale)
-  }
-
-  return new Intl.NumberFormat(locale, {
-    notation: 'compact',
-    maximumFractionDigits: 1,
-  }).format(numericValue)
 }
 
 function isLoopContent(post) {
@@ -1554,11 +1537,22 @@ function PostCard({
       return
     }
 
+    const isToggle = actionName === 'like' || actionName === 'save'
+    const previousPost = localPost
+    if (isToggle) {
+      setLocalPost((current) => applyOptimisticToggle(current, actionName))
+    }
     setPendingAction(actionName)
 
     try {
       const payload = await action(postId, getSafeRecommendationContext(post?._recommendation))
       setLocalPost(payload.post)
+    } catch (error) {
+      if (!isToggle) {
+        throw error
+      }
+      setLocalPost(previousPost)
+      setToast({ message: t('postActions.failed'), tone: 'error' })
     } finally {
       setPendingAction('')
     }
@@ -2003,61 +1997,39 @@ function PostCard({
             ) : null}
           </div>
         ) : null}
-        <LoopVerticalActionButton
-          icon={<HeartIcon filled={Boolean(localPost.likedByViewer)} />}
-          count={likes}
-          label={t('common.like')}
-          onClick={() => runPostAction('like', togglePostLike)}
-          onCountClick={() => setIsLikesModalOpen(true)}
-          active={Boolean(localPost.likedByViewer)}
-          disabled={!isAuthenticated || pendingAction === 'like'}
-          isDesktop={isDesktop}
+        <PostActionRail
+          variant={isDesktop ? 'side' : 'overlay'}
+          liked={Boolean(localPost.likedByViewer)}
+          saved={Boolean(localPost.savedByViewer)}
+          shared={Boolean(localPost.sharedByViewer)}
+          counts={{ likes, comments, saves, shares }}
+          pending={{ like: pendingAction === 'like', save: pendingAction === 'save', share: isShareProcessing }}
+          onLike={() => runPostAction('like', togglePostLike)}
+          onLikeCount={() => setIsLikesModalOpen(true)}
+          onComment={openQuickComments}
+          onSave={() => runPostAction('save', togglePostSave)}
+          onShare={handleShareButtonClick}
+          shareRef={shareMenuRef}
+          shareMenu={
+            <ShareMenuPopover
+              open={isShareMenuOpen}
+              onClose={() => setIsShareMenuOpen(false)}
+              sharePayload={sharePayload}
+              shareTargets={shareTargets}
+              isMobile={isMobileViewport}
+              variant="loop"
+              onTrackShare={trackShareIfPossible}
+              onShowToast={setToast}
+            />
+          }
         />
-        <LoopVerticalActionButton
-          icon={<CommentIcon />}
-          count={comments}
-          label={t('common.comment')}
-          onClick={openQuickComments}
-          isDesktop={isDesktop}
-        />
-        <LoopVerticalActionButton
-          icon={<BookmarkIcon filled={Boolean(localPost.savedByViewer)} />}
-          count={saves}
-          label={t('common.save')}
-          onClick={() => runPostAction('save', togglePostSave)}
-          active={Boolean(localPost.savedByViewer)}
-          disabled={!isAuthenticated || pendingAction === 'save'}
-          isDesktop={isDesktop}
-        />
-        <div ref={shareMenuRef} data-share-menu="true" className="relative">
-          <LoopVerticalActionButton
-            icon={<ShareIcon />}
-            count={shares}
-            label={t('common.share')}
-            onClick={handleShareButtonClick}
-            active={Boolean(localPost.sharedByViewer)}
-            disabled={isShareProcessing || pendingAction === 'share'}
-            isDesktop={isDesktop}
-          />
-          <ShareMenuPopover
-            open={isShareMenuOpen}
-            onClose={() => setIsShareMenuOpen(false)}
-            sharePayload={sharePayload}
-            shareTargets={shareTargets}
-            isMobile={isMobileViewport}
-            variant="loop"
-            onTrackShare={trackShareIfPossible}
-            onShowToast={setToast}
-          />
-        </div>
         <div ref={loopOptionsMenuRef} data-loop-options-menu="true" className="relative">
-          <LoopVerticalActionButton
-            icon={<MoreIcon />}
-            count=""
+          <RailIconButton
+            variant={isDesktop ? 'side' : 'overlay'}
+            icon={<MoreIcon className="size-6" />}
             label={t('postDetail.postOptions', { defaultValue: 'Icerik secenekleri' })}
             onClick={() => setIsLoopOptionsMenuOpen((current) => !current)}
-            disabled={!isAuthenticated}
-            isDesktop={isDesktop}
+            requiresAuth
           />
           {isLoopOptionsMenuOpen ? (
             <div
@@ -2100,39 +2072,26 @@ function PostCard({
           ) : null}
         </div>
         {canViewInsights ? (
-          isDesktop ? (
-            <button
-              type="button"
+          <div className="flex flex-col items-center">
+            <RailIconButton
+              variant={isDesktop ? 'side' : 'overlay'}
+              icon={<EyeIcon className="size-6" />}
+              label={t('insights.viewInsights', { defaultValue: 'İstatistikleri Gör' })}
               onClick={() => setIsInsightsModalOpen(true)}
-              className="grid size-11 place-items-center rounded-full border border-border bg-card/90 text-text shadow-lg backdrop-blur-md transition-all active:scale-95 cursor-pointer hover:bg-secondary hover:text-primary"
-              aria-label={t('insights.viewInsights', { defaultValue: 'İstatistikleri Gör' })}
-              title={t('insights.viewInsights', { defaultValue: 'İstatistikleri Gör' })}
-            >
-              <EyeIcon />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setIsInsightsModalOpen(true)}
-              className="inline-flex min-h-11 min-w-11 flex-col items-center justify-center gap-1 rounded-full px-2 py-2 text-white hover:text-primary transition cursor-pointer group"
-              aria-label={t('insights.viewInsights', { defaultValue: 'İstatistikleri Gör' })}
-              title={t('insights.viewInsights', { defaultValue: 'İstatistikleri Gör' })}
-            >
-              <EyeIcon />
-              <span className="text-[10px] font-semibold leading-none group-hover:underline">
-                {formatViewCount(views, lang === 'tr' ? 'tr-TR' : 'en-US')}
-              </span>
-            </button>
-          )
+            />
+            <span className={`mt-1.5 text-xs font-semibold leading-none tabular-nums ${isDesktop ? 'text-text/90' : 'text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.6)]'}`}>
+              {formatCompactCount(views, lang) || '0'}
+            </span>
+          </div>
         ) : !isDesktop ? (
           <div
-            className="inline-flex min-h-11 min-w-11 flex-col items-center justify-center gap-1 rounded-full px-2 py-2 text-white/70"
-            aria-label={t('postDetail.viewCountLabel')}
+            className="flex flex-col items-center gap-1 text-white/85 [text-shadow:0_1px_3px_rgba(0,0,0,0.6)]"
+            aria-label={`${t('postDetail.viewCountLabel')}: ${formatCompactCount(views, lang) || '0'}`}
             title={t('postDetail.viewCountLabel')}
           >
-            <EyeIcon />
-            <span className="text-[10px] font-semibold leading-none">
-              {formatViewCount(views, lang === 'tr' ? 'tr-TR' : 'en-US')}
+            <EyeIcon className="size-5" />
+            <span aria-hidden="true" className="text-xs font-semibold leading-none tabular-nums">
+              {formatCompactCount(views, lang) || '0'}
             </span>
           </div>
         ) : null}
@@ -2509,7 +2468,7 @@ function PostCard({
 
                         {/* Mobile Action Buttons (inside video frame) */}
                         {isLoopMobileVariant ? (
-                          <div className="absolute bottom-[55px] right-2 z-20 flex flex-col items-center gap-1">
+                          <div className="absolute bottom-[55px] right-2 z-20 flex flex-col items-center gap-2.5">
                             {renderLoopActionButtons(false)}
                           </div>
                         ) : null}
@@ -2563,36 +2522,32 @@ function PostCard({
             ) : null}
 
             {!isLoopVariant ? (
-              <PostCardActions
-                localPost={localPost}
-                likes={likes}
-                comments={comments}
-                saves={saves}
-                shares={shares}
-                views={views}
-                isAuthenticated={isAuthenticated}
-                pendingAction={pendingAction}
-                isShareProcessing={isShareProcessing}
-                isShareMenuOpen={isShareMenuOpen}
-                shareMenuRef={shareMenuRef}
-                sharePayload={sharePayload}
-                shareTargets={shareTargets}
-                isMobileViewport={isMobileViewport}
-                canViewInsights={canViewInsights}
-                isSummaryOpen={isSummaryOpen}
-                onToggleSummary={() => handleToggleSummary()}
-                lang={lang}
-                t={t}
-                formatViewCount={formatViewCount}
+              <PostActionBar
+                className="px-3 py-1"
+                liked={Boolean(localPost.likedByViewer)}
+                saved={Boolean(localPost.savedByViewer)}
+                shared={Boolean(localPost.sharedByViewer)}
+                counts={{ likes, comments, shares, views }}
+                pending={{ like: pendingAction === 'like', save: pendingAction === 'save', share: isShareProcessing }}
                 onLike={() => runPostAction('like', togglePostLike)}
-                onLikeCountClick={() => setIsLikesModalOpen(true)}
-                onCommentClick={openQuickComments}
+                onLikeCount={() => setIsLikesModalOpen(true)}
+                onComment={openQuickComments}
                 onSave={() => runPostAction('save', togglePostSave)}
-                onShareButtonClick={handleShareButtonClick}
-                onShareMenuClose={() => setIsShareMenuOpen(false)}
-                onTrackShare={trackShareIfPossible}
-                onShowToast={setToast}
-                onOpenInsights={() => setIsInsightsModalOpen(true)}
+                onShare={handleShareButtonClick}
+                shareRef={shareMenuRef}
+                shareMenu={
+                  <ShareMenuPopover
+                    open={isShareMenuOpen}
+                    onClose={() => setIsShareMenuOpen(false)}
+                    sharePayload={sharePayload}
+                    shareTargets={shareTargets}
+                    isMobile={isMobileViewport}
+                    variant="feed"
+                    onTrackShare={trackShareIfPossible}
+                    onShowToast={setToast}
+                  />
+                }
+                onViews={canViewInsights ? () => setIsInsightsModalOpen(true) : undefined}
               />
             ) : null}
 
@@ -2613,7 +2568,6 @@ function PostCard({
                   onSortChange={setCommentSort}
                   likeCount={likes}
                   commentCount={comments}
-                  saveCount={saves}
                   shareCount={shares}
                   viewCount={views}
                   likedByViewer={Boolean(localPost.likedByViewer)}
@@ -2634,9 +2588,9 @@ function PostCard({
                   onShareClose={() => setIsShareMenuOpen(false)}
                   onTrackShare={trackShareIfPossible}
                   onShowToast={setToast}
-                  likeDisabled={!isAuthenticated || pendingAction === 'like'}
-                  saveDisabled={!isAuthenticated || pendingAction === 'save'}
-                  shareDisabled={pendingAction === 'share'}
+                  likePending={pendingAction === 'like'}
+                  savePending={pendingAction === 'save'}
+                  sharePending={pendingAction === 'share'}
                   comments={sortedPanelComments}
                   draft={commentDraft}
                   onDraftChange={setCommentDraft}

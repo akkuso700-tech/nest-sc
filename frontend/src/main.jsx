@@ -10,6 +10,7 @@ import { useAuthStore } from './store/useAuthStore.ts'
 import { AuthProvider } from './store/AuthContext.jsx'
 import { ThemeProvider } from './store/ThemeContext.jsx'
 import { UploadManagerProvider } from './features/uploads/UploadManagerContext.jsx'
+import { LoginPromptProvider } from './components/auth/LoginPromptProvider.jsx'
 import AppErrorBoundary from './components/common/AppErrorBoundary.jsx'
 import './i18n/index.js'
 import './index.css'
@@ -40,7 +41,9 @@ root.render(
             <AuthProvider>
               <UploadManagerProvider>
                 <BrowserRouter>
-                  <App />
+                  <LoginPromptProvider>
+                    <App />
+                  </LoginPromptProvider>
                 </BrowserRouter>
               </UploadManagerProvider>
             </AuthProvider>

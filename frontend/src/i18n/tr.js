@@ -1,5 +1,20 @@
 export default {
   translation: {
+    loginPrompt: {
+      title: {
+        like: "Beğenmek için giriş yap",
+        save: "Kaydetmek için giriş yap",
+        default: "Devam etmek için giriş yap",
+      },
+      body: "Nest'te beğen, kaydet ve sohbetlere katıl.",
+      login: "Giriş yap",
+      signup: "Üye ol",
+      close: "Kapat",
+    },
+    postActions: {
+      viewLikes: "Beğenenleri gör",
+      failed: "İşlem tamamlanamadı. Tekrar dene.",
+    },
     cookieConsent: {
       title: 'Çerez tercihleri',
       description: 'Sitenin çalışması için gerekli çerezleri kullanıyoruz. İzin verirsen Nest Social\'ı geliştirmek için analiz çerezlerini de kullanırız. Seçimini istediğin zaman menüdeki "Çerez tercihleri" bağlantısından değiştirebilirsin.',
@@ -128,7 +143,6 @@ export default {
         deleteReplyFailed: 'Yanıt silinemedi.',
         writeReply: 'Hikayeye yanıt yaz...',
         sendReply: 'Yanıtla',
-        authRequired: 'Devam etmek icin giriş yapmalısın.',
         replySuccess: 'Yanıt paylaşıldı.',
         replyFailed: 'Yanıt gönderilemedi.',
         loadFailed: 'Hikaye detayları yüklenemedi.',

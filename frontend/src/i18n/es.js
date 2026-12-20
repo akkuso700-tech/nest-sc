@@ -1,5 +1,20 @@
 export default {
   translation: {
+    loginPrompt: {
+      title: {
+        like: "Inicia sesión para dar me gusta",
+        save: "Inicia sesión para guardar",
+        default: "Inicia sesión para continuar",
+      },
+      body: "Da me gusta, guarda y únete a la conversación en Nest.",
+      login: "Iniciar sesión",
+      signup: "Registrarse",
+      close: "Cerrar",
+    },
+    postActions: {
+      viewLikes: "Ver a quién le gusta",
+      failed: "No se pudo completar. Inténtalo de nuevo.",
+    },
     cookieConsent: {
       title: 'Preferencias de cookies',
       description: 'Usamos cookies necesarias para que el sitio funcione. Con tu permiso también usamos cookies de análisis para mejorar Nest Social. Puedes cambiar tu elección en cualquier momento desde «Preferencias de cookies» en el menú.',
@@ -201,7 +216,6 @@ export default {
         deleteReplyFailed: 'No se pudo eliminar la respuesta.',
         writeReply: 'Responder a esta historia...',
         sendReply: 'Responder',
-        authRequired: 'Inicia sesion para continuar.',
         replySuccess: 'Respuesta enviada.',
         replyFailed: 'No se pudo enviar la respuesta.',
         loadFailed: 'No se pudieron cargar los detalles de la historia.',

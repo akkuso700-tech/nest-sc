@@ -19,6 +19,8 @@ import {
 import { MOBILE_VIEWPORT_QUERY, useMediaQuery } from '../../hooks/useMediaQuery.js'
 import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 import ShareMenuPopover from './ShareMenuPopover.jsx'
+import { ActionIconButton, PostActionBar } from './components/PostActionBar.jsx'
+import { applyOptimisticToggle } from './actions/postActionModel.js'
 import PostLikesModal from './PostLikesModal.jsx'
 import PostInsightsModal from './PostInsightsModal.jsx'
 import {
@@ -80,33 +82,6 @@ function ChevronIcon({ direction = 'right', className = 'size-6' }) {
   return <Icon className={className} path={<path d={direction === 'right' ? 'm9 6 6 6-6 6' : 'm15 6-6 6 6 6'} />} />
 }
 
-function HeartIcon({ filled = false, className = 'size-5' }) {
-  return <Icon className={className} fill={filled ? 'currentColor' : 'none'} path={<path d="M12 20s-6.8-4.5-8.7-8.2A5.1 5.1 0 0 1 12 5.6a5.1 5.1 0 0 1 8.7 6.2C18.8 15.5 12 20 12 20Z" />} />
-}
-
-function CommentIcon({ className = 'size-5' }) {
-  return <Icon className={className} path={<path d="M4 6.5h16v9H8l-4 3v-12Z" />} />
-}
-
-function BookmarkIcon({ filled = false, className = 'size-5' }) {
-  return <Icon className={className} fill={filled ? 'currentColor' : 'none'} path={<path d="M7 4.5h10v15l-5-3.4L7 19.5v-15Z" />} />
-}
-
-function ShareIcon({ className = 'size-5' }) {
-  return (
-    <Icon
-      className={className}
-      path={
-        <>
-          <path d="m15 6 4-1-1 4" />
-          <path d="M10 14 19 5" />
-          <path d="M19 13.5V18a2 2 0 0 1-2 2H6.5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2H11" />
-        </>
-      }
-    />
-  )
-}
-
 function MessageIcon({ className = 'size-5' }) {
   return (
     <Icon
@@ -148,12 +123,6 @@ function SendIcon({ className = 'size-5' }) {
         </>
       }
     />
-  )
-}
-
-function EyeIcon({ className = 'size-4.5' }) {
-  return (
-    <Icon className={className} path={<><path d="M2.5 12s3.8-6 9.5-6 9.5 6 9.5 6-3.8 6-9.5 6-9.5-6-9.5-6Z" /><circle cx="12" cy="12" r="2.8" /></>} />
   )
 }
 
@@ -314,62 +283,6 @@ function HeaderActionWithBadge({ to, icon, label, count = 0 }) {
   )
 }
 
-function InlineActionButton({ icon, label, count = 0, active = false, onClick, onCountClick, disabled = false }) {
-  const shouldRenderCount = count !== null && typeof count !== 'undefined' && `${count}`.length > 0
-  const canClickCount = typeof onCountClick === 'function' && shouldRenderCount && Number(count) > 0
-
-  if (canClickCount) {
-    return (
-      <div
-        className={`inline-flex min-h-11 items-center rounded-lg transition ${
-          active
-            ? 'bg-nav-active text-primary'
-            : 'text-text hover:bg-secondary hover:text-text'
-        } ${disabled ? 'cursor-not-allowed opacity-60' : ''}`}
-      >
-        <button
-          type="button"
-          onClick={onClick}
-          disabled={disabled}
-          aria-label={label}
-          title={label}
-          className="inline-flex min-h-11 min-w-8 items-center justify-center p-2.5 cursor-pointer disabled:cursor-not-allowed"
-        >
-          {icon}
-        </button>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation()
-            onCountClick()
-          }}
-          className="py-2.5 pr-2.5 -ml-1 text-xs font-semibold hover:underline cursor-pointer focus:outline-none"
-        >
-          {count}
-        </button>
-      </div>
-    )
-  }
-
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={label}
-      title={label}
-      className={`inline-flex min-h-11 min-w-11 items-center cursor-pointer justify-center gap-2 rounded-lg px-3 text-sm transition ${
-        active
-          ? 'bg-nav-active text-primary'
-          : 'text-text hover:bg-secondary hover:text-text'
-      } disabled:cursor-not-allowed disabled:opacity-60`}
-    >
-      {icon}
-      {shouldRenderCount ? <span className="text-xs font-semibold">{count}</span> : null}
-    </button>
-  )
-}
-
 function CommentActionText({ label, onClick, active = false, tone = 'default', disabled = false }) {
   const toneClass =
     tone === 'danger'
@@ -434,19 +347,6 @@ function getCollapsedInlineText(content, limit) {
   }
 
   return `${sliced.trim()} ...`
-}
-
-function formatViewCount(value, locale = 'tr-TR') {
-  const numericValue = Number(value || 0)
-
-  if (numericValue < 1000) {
-    return numericValue.toLocaleString(locale)
-  }
-
-  return new Intl.NumberFormat(locale, {
-    notation: 'compact',
-    maximumFractionDigits: 1,
-  }).format(numericValue)
 }
 
 function PostDetailModal() {
@@ -859,13 +759,73 @@ function PostDetailModal() {
 
   async function runPostAction(actionName, action) {
     if (!isAuthenticated || !post || postAction) return
+    const isToggle = actionName === 'like' || actionName === 'save'
+    const previousPost = post
+    if (isToggle) {
+      setDetailState((current) => ({ ...current, post: applyOptimisticToggle(current.post, actionName) }))
+    }
     setPostAction(actionName)
     try {
       const payload = await action(postId)
       setDetailState((current) => ({ ...current, post: payload.post }))
+    } catch (error) {
+      if (!isToggle) throw error
+      setDetailState((current) => ({ ...current, post: previousPost }))
+      setToast({ message: t('postActions.failed'), tone: 'error' })
     } finally {
       setPostAction('')
     }
+  }
+
+  function renderSummaryButton(idleClassName) {
+    return (
+      <ActionIconButton
+        icon={<SparklesIcon className="size-5" />}
+        label={t('common.aiSummary', { defaultValue: 'AI Özeti' })}
+        onClick={() => handleToggleSummary()}
+        active={isSummaryOpen}
+        idleClassName={idleClassName}
+      />
+    )
+  }
+
+  function renderActionBar({ compact = false, showViews = true, shareRef, onComment, className = '' }) {
+    return (
+      <PostActionBar
+        compact={compact}
+        showViews={showViews}
+        className={className}
+        liked={Boolean(post?.likedByViewer)}
+        saved={Boolean(post?.savedByViewer)}
+        shared={Boolean(post?.sharedByViewer)}
+        counts={{
+          likes: post?.stats?.likes ?? 0,
+          comments: post?.stats?.comments ?? 0,
+          shares: post?.stats?.shares ?? 0,
+          views: postViews,
+        }}
+        pending={{ like: postAction === 'like', save: postAction === 'save', share: isShareProcessing }}
+        onLike={() => runPostAction('like', togglePostLike)}
+        onLikeCount={() => setIsLikesModalOpen(true)}
+        onComment={onComment}
+        onSave={() => runPostAction('save', togglePostSave)}
+        onShare={handleShareButtonClick}
+        shareRef={shareRef}
+        shareMenu={
+          <ShareMenuPopover
+            open={isShareMenuOpen}
+            onClose={() => setIsShareMenuOpen(false)}
+            sharePayload={sharePayload}
+            shareTargets={shareTargets}
+            isMobile={isMobileViewport}
+            variant={post?.contentType === 'loop' ? 'loop' : 'feed'}
+            onTrackShare={trackShareIfPossible}
+            onShowToast={setToast}
+          />
+        }
+        onViews={canViewInsights ? () => setIsInsightsModalOpen(true) : undefined}
+      />
+    )
   }
 
   async function trackShareIfPossible() {
@@ -1187,10 +1147,10 @@ function PostDetailModal() {
             {!isMobileCommentsOpen ? (
             <div className="absolute inset-x-0 bottom-0 z-20 xl:hidden">
               <div className="border-t border-white/15 bg-[linear-gradient(180deg,rgba(4,8,15,0.2),rgba(4,8,15,0.92))] pb-[max(16px,env(safe-area-inset-bottom))] pt-3 backdrop-blur-sm">
-                <div className="">
+                <div className="flex items-center pr-2">
                     <Link
               to={`/${lang}/u/${author.username || ''}`}
-              className="flex items-center px-3 gap-2 shrink-0 transition hover:scale-[1.02]"
+              className="flex min-w-0 flex-1 items-center px-3 gap-2 transition hover:scale-[1.02]"
               >
                   <UserAvatar
                     user={author}
@@ -1207,6 +1167,7 @@ function PostDetailModal() {
                     </p>
                   </div>
                 </Link>
+                {renderSummaryButton('text-white hover:bg-white/10')}
                 </div>
 
                 {postTitle ? (
@@ -1266,83 +1227,11 @@ function PostDetailModal() {
                   </div>
                 ) : null}
 
-                <div className="mt-3 px-3 flex items-center justify-between gap-2 border-t bg-card border-white/10 pt-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <InlineActionButton
-                      icon={<HeartIcon filled={Boolean(post?.likedByViewer)} className="size-4.5" />}
-                      count={post?.stats?.likes ?? 0}
-                      label={t('common.like')}
-                      active={Boolean(post?.likedByViewer)}
-                      disabled={!isAuthenticated || postAction === 'like'}
-                      onClick={() => runPostAction('like', togglePostLike)}
-                      onCountClick={() => setIsLikesModalOpen(true)}
-                    />
-                    <InlineActionButton
-                      icon={<CommentIcon className="size-4.5" />}
-                      count={post?.stats?.comments ?? 0}
-                      label={t('common.comment')}
-                      onClick={() => setIsMobileCommentsOpen(true)}
-                    />
-                    <InlineActionButton
-                      icon={<BookmarkIcon filled={Boolean(post?.savedByViewer)} className="size-4.5" />}
-                      count={post?.stats?.saves ?? 0}
-                      label={t('common.save')}
-                      active={Boolean(post?.savedByViewer)}
-                      disabled={!isAuthenticated || postAction === 'save'}
-                      onClick={() => runPostAction('save', togglePostSave)}
-                    />
-                    <div ref={mobileShareMenuRef} data-share-menu="true" className="relative">
-                      <InlineActionButton
-                        icon={<ShareIcon className="size-4.5" />}
-                        count={post?.stats?.shares ?? 0}
-                        label={t('common.share')}
-                        active={Boolean(post?.sharedByViewer)}
-                        disabled={isShareProcessing || postAction === 'share'}
-                        onClick={handleShareButtonClick}
-                      />
-                    <ShareMenuPopover
-                      open={isShareMenuOpen}
-                      onClose={() => setIsShareMenuOpen(false)}
-                      sharePayload={sharePayload}
-                      shareTargets={shareTargets}
-                      isMobile={isMobileViewport}
-                      variant={post?.contentType === 'loop' ? 'loop' : 'feed'}
-                      onTrackShare={trackShareIfPossible}
-                      onShowToast={setToast}
-                    />
-                    </div>
-                    <InlineActionButton
-                      icon={<SparklesIcon className="size-4.5" />}
-                      label={t('common.aiSummary', { defaultValue: 'AI Özeti' })}
-                      active={isSummaryOpen}
-                      onClick={() => handleToggleSummary()}
-                    />
-                  </div>
-                  {canViewInsights ? (
-                    <button
-                      type="button"
-                      onClick={() => setIsInsightsModalOpen(true)}
-                      className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-muted hover:text-primary transition hover:underline cursor-pointer group"
-                      aria-label={t('insights.viewInsights', { defaultValue: 'İstatistikleri Gör' })}
-                      title={t('insights.viewInsights', { defaultValue: 'İstatistikleri Gör' })}
-                    >
-                      <EyeIcon />
-                      <span>{formatViewCount(postViews, lang === 'tr' ? 'tr-TR' : 'en-US')}</span>
-                      <span className="text-[10px] bg-secondary px-1.5 py-0.5 rounded font-medium text-muted group-hover:bg-primary/10 group-hover:text-primary transition">
-                        {t('insights.viewInsights', { defaultValue: 'İstatistik' })}
-                      </span>
-                    </button>
-                  ) : (
-                    <div
-                      className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-muted"
-                      aria-label={t('postDetail.viewCountLabel')}
-                      title={t('postDetail.viewCountLabel')}
-                    >
-                      <EyeIcon />
-                      <span>{formatViewCount(postViews, lang === 'tr' ? 'tr-TR' : 'en-US')}</span>
-                    </div>
-                  )}
-                </div>
+                {renderActionBar({
+                  shareRef: mobileShareMenuRef,
+                  onComment: () => setIsMobileCommentsOpen(true),
+                  className: 'mt-3 border-t border-white/10 bg-card px-3 pt-1',
+                })}
 
                 {isSummaryOpen ? (
                   <Suspense fallback={null}>
@@ -1378,10 +1267,13 @@ function PostDetailModal() {
                     <UserAvatar user={author} className="size-10 bg-white text-zinc-950 xl:size-12 xl:bg-zinc-950 xl:text-white dark:xl:bg-white dark:xl:text-zinc-950" textClassName="text-sm font-semibold" />
                   </Link>
                   <div className="min-w-0  flex-1">
-                    <Link to={`/${lang}/u/${author.username || ''}`} className="block transition hover:opacity-80">
-                      <p className="flex min-w-0 items-center gap-1 text-sm font-semibold text-white xl:text-zinc-950 dark:xl:text-white"><span className="truncate">{getFullName(author)}</span><VerifiedBadge user={author} size="xs" /></p>
-                      <p className="mt-0.5 truncate text-xs text-white/60 xl:text-zinc-500 dark:xl:text-zinc-400">@{author.username} • {post?.createdAt ? formatRelativeTime(post.createdAt) : '--'}</p>
-                    </Link>
+                    <div className="flex items-start gap-2">
+                      <Link to={`/${lang}/u/${author.username || ''}`} className="block min-w-0 flex-1 transition hover:opacity-80">
+                        <p className="flex min-w-0 items-center gap-1 text-sm font-semibold text-white xl:text-zinc-950 dark:xl:text-white"><span className="truncate">{getFullName(author)}</span><VerifiedBadge user={author} size="xs" /></p>
+                        <p className="mt-0.5 truncate text-xs text-white/60 xl:text-zinc-500 dark:xl:text-zinc-400">@{author.username} • {post?.createdAt ? formatRelativeTime(post.createdAt) : '--'}</p>
+                      </Link>
+                      <div className="-mr-2 -mt-2 shrink-0">{renderSummaryButton()}</div>
+                    </div>
 
                     {postTitle ? (
                       <p className="mt-1 text-sm font-semibold tracking-tight text-white/90 xl:text-zinc-800 dark:xl:text-zinc-100">
@@ -1458,69 +1350,11 @@ function PostDetailModal() {
                       </div>
                     ) : null}
 
-                    <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-white/10 pt-2 xl:border-zinc-100 dark:xl:border-zinc-800">
-                      <InlineActionButton
-                        icon={<HeartIcon filled={Boolean(post?.likedByViewer)} />}
-                        label={t('common.like')}
-                        count={post?.stats?.likes ?? 0}
-                        active={Boolean(post?.likedByViewer)}
-                        disabled={!isAuthenticated || postAction === 'like'}
-                        onClick={() => runPostAction('like', togglePostLike)}
-                        onCountClick={() => setIsLikesModalOpen(true)}
-                      />
-                      <InlineActionButton icon={<CommentIcon />} label={t('common.comment')} count={post?.stats?.comments ?? 0} onClick={() => commentTextareaRef.current?.focus()} />
-                      <InlineActionButton icon={<BookmarkIcon filled={Boolean(post?.savedByViewer)} />} label={t('common.save')} count={post?.stats?.saves ?? 0} active={Boolean(post?.savedByViewer)} disabled={!isAuthenticated || postAction === 'save'} onClick={() => runPostAction('save', togglePostSave)} />
-                      <div ref={desktopShareMenuRef} data-share-menu="true" className="relative">
-                        <InlineActionButton
-                          icon={<ShareIcon />}
-                          label={t('common.share')}
-                          count={post?.stats?.shares ?? 0}
-                          active={Boolean(post?.sharedByViewer)}
-                          disabled={isShareProcessing || postAction === 'share'}
-                          onClick={handleShareButtonClick}
-                        />
-                        <ShareMenuPopover
-                          open={isShareMenuOpen}
-                          onClose={() => setIsShareMenuOpen(false)}
-                          sharePayload={sharePayload}
-                          shareTargets={shareTargets}
-                          isMobile={isMobileViewport}
-                          variant={post?.contentType === 'loop' ? 'loop' : 'feed'}
-                          onTrackShare={trackShareIfPossible}
-                          onShowToast={setToast}
-                        />
-                      </div>
-                      <InlineActionButton
-                        icon={<SparklesIcon className="size-5" />}
-                        label={t('common.aiSummary', { defaultValue: 'AI Özeti' })}
-                        active={isSummaryOpen}
-                        onClick={() => handleToggleSummary()}
-                      />
-                      {canViewInsights ? (
-                        <button
-                          type="button"
-                          onClick={() => setIsInsightsModalOpen(true)}
-                          className="inline-flex shrink-0 items-center gap-1.5 px-2 text-xs font-semibold text-muted hover:text-primary transition hover:underline cursor-pointer group"
-                          aria-label={t('insights.viewInsights', { defaultValue: 'İstatistikleri Gör' })}
-                          title={t('insights.viewInsights', { defaultValue: 'İstatistikleri Gör' })}
-                        >
-                          <EyeIcon />
-                          <span>{formatViewCount(postViews, lang === 'tr' ? 'tr-TR' : 'en-US')}</span>
-                          <span className="text-[10px] bg-secondary px-1.5 py-0.5 rounded font-medium text-muted group-hover:bg-primary/10 group-hover:text-primary transition">
-                            {t('insights.viewInsights', { defaultValue: 'İstatistik' })}
-                          </span>
-                        </button>
-                      ) : (
-                        <div
-                          className="inline-flex shrink-0 items-center gap-1.5 px-2 text-xs font-semibold text-muted"
-                          aria-label={t('postDetail.viewCountLabel')}
-                          title={t('postDetail.viewCountLabel')}
-                        >
-                          <EyeIcon />
-                          <span>{formatViewCount(postViews, lang === 'tr' ? 'tr-TR' : 'en-US')}</span>
-                        </div>
-                      )}
-                    </div>
+                    {renderActionBar({
+                      shareRef: desktopShareMenuRef,
+                      onComment: () => commentTextareaRef.current?.focus(),
+                      className: 'mt-2 border-t border-white/10 pt-2 xl:border-zinc-100 dark:xl:border-zinc-800',
+                    })}
                   </div>
                 </div>
 
@@ -1644,72 +1478,14 @@ function PostDetailModal() {
               className="fixed inset-0 z-[85] flex flex-col bg-card md:hidden"
             >
               <div className="flex h-14 shrink-0 items-center justify-between border-b border-border px-3">
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <InlineActionButton
-                    icon={<HeartIcon filled={Boolean(post?.likedByViewer)} className="size-4.5" />}
-                    count={post?.stats?.likes ?? 0}
-                    label={t('common.like')}
-                    active={Boolean(post?.likedByViewer)}
-                    disabled={!isAuthenticated || postAction === 'like'}
-                    onClick={() => runPostAction('like', togglePostLike)}
-                    onCountClick={() => setIsLikesModalOpen(true)}
-                  />
-                  <InlineActionButton
-                    icon={<CommentIcon className="size-4.5" />}
-                    count={post?.stats?.comments ?? 0}
-                    label={t('common.comment')}
-                    onClick={() => commentTextareaRef.current?.focus()}
-                  />
-                  <InlineActionButton
-                    icon={<BookmarkIcon filled={Boolean(post?.savedByViewer)} className="size-4.5" />}
-                    count={post?.stats?.saves ?? 0}
-                    label={t('common.save')}
-                    active={Boolean(post?.savedByViewer)}
-                    disabled={!isAuthenticated || postAction === 'save'}
-                    onClick={() => runPostAction('save', togglePostSave)}
-                  />
-                  <div ref={mobileShareMenuRef} data-share-menu="true" className="relative">
-                    <InlineActionButton
-                      icon={<ShareIcon className="size-4.5" />}
-                      count={post?.stats?.shares ?? 0}
-                      label={t('common.share')}
-                      active={Boolean(post?.sharedByViewer)}
-                      disabled={isShareProcessing || postAction === 'share'}
-                      onClick={handleShareButtonClick}
-                    />
-                    <ShareMenuPopover
-                      open={isShareMenuOpen}
-                      onClose={() => setIsShareMenuOpen(false)}
-                      sharePayload={sharePayload}
-                      shareTargets={shareTargets}
-                      isMobile={isMobileViewport}
-                      variant={post?.contentType === 'loop' ? 'loop' : 'feed'}
-                      onTrackShare={trackShareIfPossible}
-                      onShowToast={setToast}
-                    />
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  {canViewInsights ? (
-                    <button
-                      type="button"
-                      onClick={() => setIsInsightsModalOpen(true)}
-                      className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-muted hover:text-primary transition hover:underline cursor-pointer group"
-                      aria-label={t('insights.viewInsights', { defaultValue: 'İstatistikleri Gör' })}
-                      title={t('insights.viewInsights', { defaultValue: 'İstatistikleri Gör' })}
-                    >
-                      <EyeIcon />
-                      <span>{formatViewCount(postViews, lang === 'tr' ? 'tr-TR' : 'en-US')}</span>
-                      <span className="text-[10px] bg-secondary px-1.5 py-0.5 rounded font-medium text-muted group-hover:bg-primary/10 group-hover:text-primary transition">
-                        {t('insights.viewInsights', { defaultValue: 'İstatistik' })}
-                      </span>
-                    </button>
-                  ) : (
-                    <div className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-muted">
-                      <EyeIcon />
-                      <span>{formatViewCount(postViews, lang === 'tr' ? 'tr-TR' : 'en-US')}</span>
-                    </div>
-                  )}
+                {renderActionBar({
+                  compact: true,
+                  showViews: false,
+                  shareRef: mobileShareMenuRef,
+                  onComment: () => commentTextareaRef.current?.focus(),
+                  className: 'min-w-0 flex-1',
+                })}
+                <div className="flex shrink-0 items-center">
                   <button
                     type="button"
                     onClick={() => setIsMobileCommentsOpen(false)}

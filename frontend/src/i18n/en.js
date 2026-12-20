@@ -1,5 +1,20 @@
 export default {
   translation: {
+    loginPrompt: {
+      title: {
+        like: "Log in to like",
+        save: "Log in to save",
+        default: "Log in to continue",
+      },
+      body: "Like, save and join the conversation on Nest.",
+      login: "Log in",
+      signup: "Sign up",
+      close: "Close",
+    },
+    postActions: {
+      viewLikes: "See who liked this",
+      failed: "That didn't work. Try again.",
+    },
     cookieConsent: {
       title: 'Cookie preferences',
       description: 'We use necessary cookies to keep the site working. With your permission we also use analytics cookies to improve Nest Social. You can change your choice at any time from "Cookie preferences" in the menu.',
@@ -128,7 +143,6 @@ export default {
         deleteReplyFailed: 'Reply could not be deleted.',
         writeReply: 'Reply to this story...',
         sendReply: 'Reply',
-        authRequired: 'Please sign in to continue.',
         replySuccess: 'Reply sent.',
         replyFailed: 'Reply could not be sent.',
         loadFailed: 'Story details could not be loaded.',

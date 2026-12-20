@@ -7,93 +7,16 @@ import UserAvatar from '../../components/common/UserAvatar.jsx'
 import VerifiedBadge from '../../components/common/VerifiedBadge.jsx'
 import { formatRelativeTime, getFullName } from '../../utils/social.js'
 import {
-  BookmarkIcon,
   CloseIcon,
-  CommentIcon,
-  EyeIcon,
-  HeartIcon,
   MoreIcon,
-  ShareIcon,
 } from './PostCardIcons.jsx'
 import { PhotoIcon } from './PostComposerIcons.jsx'
 import ShareMenuPopover from './ShareMenuPopover.jsx'
+import { PostActionBar } from './components/PostActionBar.jsx'
 import { renderHighlightedDraft } from './components/composer/ComposerHighlightedDraft.jsx'
 import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 const ReplyComposer = lazy(() => import('./ReplyComposer.jsx'))
 const MediaGallery = lazy(() => import('./MediaGallery.jsx'))
-
-function InlineActionButton({
-  icon,
-  count,
-  label,
-  onClick,
-  onCountClick,
-  active = false,
-  disabled = false,
-}) {
-  const shouldRenderCount = count !== null && typeof count !== 'undefined' && `${count}`.length > 0
-  const canClickCount = typeof onCountClick === 'function' && shouldRenderCount && Number(count) > 0
-
-  if (canClickCount) {
-    return (
-      <div
-        className={`inline-flex min-h-11 items-center rounded-lg transition ${
-          active
-            ? 'bg-nav-active text-primary'
-            : 'text-text hover:bg-secondary hover:text-text'
-        } ${disabled ? 'cursor-not-allowed opacity-60' : ''}`}
-      >
-        <button
-          type="button"
-          onClick={onClick}
-          disabled={disabled}
-          aria-label={label}
-          title={label}
-          className="inline-flex min-h-11 min-w-8 items-center justify-center p-2.5 cursor-pointer disabled:cursor-not-allowed"
-        >
-          {icon}
-        </button>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation()
-            onCountClick()
-          }}
-          className="py-2.5 pr-2.5 -ml-1 text-xs font-semibold hover:underline cursor-pointer focus:outline-none"
-        >
-          {count}
-        </button>
-      </div>
-    )
-  }
-
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={label}
-      className={`inline-flex min-h-11 min-w-11 items-center cursor-pointer justify-center gap-2 rounded-lg px-3 text-sm transition ${
-        active
-          ? 'bg-nav-active text-primary'
-          : 'text-text hover:bg-secondary hover:text-text'
-      } disabled:cursor-not-allowed disabled:opacity-60`}
-    >
-      {icon}
-      {shouldRenderCount ? <span className="text-xs font-semibold">{count}</span> : null}
-    </button>
-  )
-}
-function formatViewCount(value, locale = 'tr-TR') {
-  const numericValue = Number(value || 0)
-  if (numericValue < 1000) {
-    return numericValue.toLocaleString(locale)
-  }
-  return new Intl.NumberFormat(locale, {
-    notation: 'compact',
-    maximumFractionDigits: 1,
-  }).format(numericValue)
-}
 
 function QuickCommentItem({
   comment,
@@ -355,7 +278,6 @@ function QuickCommentsPanel({
   onSortChange,
   likeCount,
   commentCount,
-  saveCount,
   shareCount,
   viewCount,
   likedByViewer,
@@ -376,9 +298,9 @@ function QuickCommentsPanel({
   onShareClose,
   onTrackShare,
   onShowToast,
-  likeDisabled,
-  saveDisabled,
-  shareDisabled,
+  likePending,
+  savePending,
+  sharePending,
   comments,
   draft,
   onDraftChange,
@@ -562,41 +484,19 @@ function QuickCommentsPanel({
           </button>
         </div>
 
-        <div className="border-b border-border px-4">
-          <div className="flex items-center justify-between gap-3 py-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <InlineActionButton
-                icon={<HeartIcon filled={Boolean(likedByViewer)} />}
-                count={likeCount}
-                label={t('common.like')}
-                onClick={onLikePost}
-                onCountClick={onLikeCountClick}
-                active={Boolean(likedByViewer)}
-                disabled={likeDisabled}
-              />
-              <InlineActionButton
-                icon={<CommentIcon />}
-                count={commentCount}
-                label={t('common.comment')}
-                onClick={onCommentAction}
-              />
-              <InlineActionButton
-                icon={<BookmarkIcon filled={Boolean(savedByViewer)} />}
-                count={saveCount}
-                label={t('common.save')}
-                onClick={onSavePost}
-                active={Boolean(savedByViewer)}
-                disabled={saveDisabled}
-              />
-              <div data-share-menu="true" className="relative">
-                <InlineActionButton
-                  icon={<ShareIcon />}
-                  count={shareCount}
-                  label={t('common.share')}
-                  onClick={onShareAction}
-                  active={Boolean(sharedByViewer)}
-                  disabled={shareProcessing || shareDisabled}
-                />
+        <div className="border-b border-border px-3 py-1">
+          <PostActionBar
+              liked={Boolean(likedByViewer)}
+              saved={Boolean(savedByViewer)}
+              shared={Boolean(sharedByViewer)}
+              counts={{ likes: likeCount, comments: commentCount, shares: shareCount, views: viewCount }}
+              pending={{ like: likePending, save: savePending, share: shareProcessing || sharePending }}
+              onLike={onLikePost}
+              onLikeCount={onLikeCountClick}
+              onComment={onCommentAction}
+              onSave={onSavePost}
+              onShare={onShareAction}
+              shareMenu={
                 <ShareMenuPopover
                   open={shareMenuOpen}
                   onClose={onShareClose || (() => {})}
@@ -607,17 +507,8 @@ function QuickCommentsPanel({
                   onTrackShare={onTrackShare}
                   onShowToast={onShowToast}
                 />
-              </div>
-            </div>
-            <div
-              className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-muted"
-              aria-label={t('postDetail.viewCountLabel')}
-              title={t('postDetail.viewCountLabel')}
-            >
-              <EyeIcon />
-              <span>{formatViewCount(viewCount, lang === 'tr' ? 'tr-TR' : 'en-US')}</span>
-            </div>
-          </div>
+              }
+          />
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
@@ -720,42 +611,21 @@ function QuickCommentsPanel({
           </button>
         </div>
 
-        <div className="border-b border-border px-5">
-          <div className="flex items-center justify-between gap-3 py-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <InlineActionButton
-                icon={<HeartIcon filled={Boolean(likedByViewer)} />}
-                count={likeCount}
-                label={t('common.like')}
-                onClick={onLikePost}
-                active={Boolean(likedByViewer)}
-                disabled={likeDisabled}
-              />
-              <InlineActionButton
-                icon={<CommentIcon />}
-                count={commentCount}
-                label={t('common.comment')}
-                onClick={onCommentAction}
-              />
-              <InlineActionButton
-                icon={<BookmarkIcon filled={Boolean(savedByViewer)} />}
-                count={saveCount}
-                label={t('common.save')}
-                onClick={onSavePost}
-                active={Boolean(savedByViewer)}
-                disabled={saveDisabled}
-              />
-              <div ref={shareMenuRef} className="relative">
-                <InlineActionButton
-                  icon={<ShareIcon />}
-                  count={shareCount}
-                  label={t('common.share')}
-                  onClick={onShareAction}
-                  active={Boolean(sharedByViewer)}
-                  disabled={shareProcessing || shareDisabled}
-                />
-
-                {shareMenuOpen ? (
+        <div className="border-b border-border px-4 py-1">
+          <PostActionBar
+              liked={Boolean(likedByViewer)}
+              saved={Boolean(savedByViewer)}
+              shared={Boolean(sharedByViewer)}
+              counts={{ likes: likeCount, comments: commentCount, shares: shareCount, views: viewCount }}
+              pending={{ like: likePending, save: savePending, share: shareProcessing || sharePending }}
+              onLike={onLikePost}
+              onLikeCount={onLikeCountClick}
+              onComment={onCommentAction}
+              onSave={onSavePost}
+              onShare={onShareAction}
+              shareRef={shareMenuRef}
+              shareMenu={
+                shareMenuOpen ? (
                   <div className="absolute bottom-full right-0 z-30 mb-2 w-56 rounded-2xl border border-border bg-card p-2 shadow-[0_20px_45px_rgba(15,23,42,0.16)]">
                     <button
                       type="button"
@@ -786,19 +656,9 @@ function QuickCommentsPanel({
                       <span>{t('common.shareActions.facebook')}</span>
                     </button>
                   </div>
-                ) : null}
-              </div>
-            </div>
-
-            <div
-              className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-muted"
-              aria-label={t('postDetail.viewCountLabel')}
-              title={t('postDetail.viewCountLabel')}
-            >
-              <EyeIcon />
-              <span>{formatViewCount(viewCount, lang === 'tr' ? 'tr-TR' : 'en-US')}</span>
-            </div>
-          </div>
+                ) : null
+              }
+          />
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">

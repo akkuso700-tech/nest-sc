@@ -1,5 +1,20 @@
 export default {
   translation: {
+    loginPrompt: {
+      title: {
+        like: "Melde dich an, um zu liken",
+        save: "Melde dich an, um zu speichern",
+        default: "Melde dich an, um fortzufahren",
+      },
+      body: "Like, speichere und diskutiere mit auf Nest.",
+      login: "Anmelden",
+      signup: "Registrieren",
+      close: "Schließen",
+    },
+    postActions: {
+      viewLikes: "Sehen, wem das gefällt",
+      failed: "Das hat nicht geklappt. Versuch es noch einmal.",
+    },
     cookieConsent: {
       title: 'Cookie-Einstellungen',
       description: 'Wir verwenden notwendige Cookies, damit die Website funktioniert. Mit deiner Erlaubnis nutzen wir außerdem Analyse-Cookies, um Nest Social zu verbessern. Du kannst deine Auswahl jederzeit über „Cookie-Einstellungen“ im Menü ändern.',
@@ -201,7 +216,6 @@ export default {
         deleteReplyFailed: 'Antwort konnte nicht geloscht werden.',
         writeReply: 'Auf diese Story antworten...',
         sendReply: 'Antworten',
-        authRequired: 'Bitte anmelden, um fortzufahren.',
         replySuccess: 'Antwort gesendet.',
         replyFailed: 'Antwort konnte nicht gesendet werden.',
         loadFailed: 'Story-Details konnten nicht geladen werden.',

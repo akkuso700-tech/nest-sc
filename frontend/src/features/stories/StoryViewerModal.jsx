@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next'
 import UserAvatar from '../../components/common/UserAvatar.jsx'
 import VerifiedBadge from '../../components/common/VerifiedBadge.jsx'
 import { useAuth } from '../../store/AuthContext.jsx'
+import { useLoginPrompt } from '../../components/auth/LoginPromptProvider.jsx'
+import { HeartIcon, ShareIcon } from '../posts/PostCardIcons.jsx'
 import { useAdaptiveVideoSource } from '../../hooks/useAdaptiveVideoSource.js'
 import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 import { prefetchHlsVideo } from '../../utils/hlsPreload.js'
@@ -24,36 +26,6 @@ import { deleteComment as deleteStoryReplyComment } from '../../services/postsSe
 
 const IMAGE_STORY_DURATION_MS = 5000
 
-function HeartIcon({ filled = false, className = 'size-8' }) {
-  if (filled) {
-    return (
-      <svg
-        viewBox="0 0 24 24"
-        fill="currentColor"
-        stroke="none"
-        className={`${className} transition-transform duration-200`}
-        aria-hidden="true"
-      >
-        <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-      </svg>
-    )
-  }
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.9"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={`${className} transition-transform duration-200`}
-      aria-hidden="true"
-    >
-      <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
-    </svg>
-  )
-}
-
 function SendIcon({ className = 'size-5.5' }) {
   return (
     <svg
@@ -61,24 +33,6 @@ function SendIcon({ className = 'size-5.5' }) {
       fill="none"
       stroke="currentColor"
       strokeWidth="2.1"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={`${className} transition-transform duration-200`}
-      aria-hidden="true"
-    >
-      <path d="m22 2-7 20-4-9-9-4Z" />
-      <path d="M22 2 11 13" />
-    </svg>
-  )
-}
-
-function ShareIcon({ className = 'size-8' }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.9"
       strokeLinecap="round"
       strokeLinejoin="round"
       className={`${className} transition-transform duration-200`}
@@ -130,6 +84,7 @@ function StoryViewerModal({
 }) {
   const { t } = useTranslation()
   const { isAuthenticated, user } = useAuth()
+  const { requestLogin } = useLoginPrompt()
   const stories = useMemo(() => rail?.items || [], [rail])
   const [activeIndex, setActiveIndex] = useState(() => {
     const firstUnseen = stories.findIndex((item) => !item.viewedByViewer)
@@ -213,9 +168,6 @@ function StoryViewerModal({
     noComments: t('common.storyViewer.noComments', { defaultValue: 'Henuz yanit yok.' }),
     writeReply: t('common.storyViewer.writeReply', { defaultValue: 'Hikayeye yanit yaz...' }),
     sendReply: t('common.storyViewer.sendReply', { defaultValue: 'Yanit gonder' }),
-    authRequired: t('common.storyViewer.authRequired', {
-      defaultValue: 'Bu islem icin giris yapmalisin.',
-    }),
     shareCopied: t('common.shareActions.linkCopied', { defaultValue: 'Link kopyalandi.' }),
     shareFailed: t('common.shareActions.copyFailed', { defaultValue: 'Link kopyalanamadi.' }),
     shareDone: t('common.shareActions.shared', { defaultValue: 'Paylasim tamamlandi.' }),
@@ -584,12 +536,12 @@ function StoryViewerModal({
     return () => window.cancelAnimationFrame(frameId)
   }, [isCommentsOpen, detailState.comments?.length])
 
-  const ensureAuthenticated = () => {
+  const ensureAuthenticated = (reason = 'default') => {
     if (isAuthenticated) {
       return true
     }
 
-    setNotice(labels.authRequired)
+    requestLogin(reason)
     return false
   }
 
@@ -604,7 +556,7 @@ function StoryViewerModal({
   }
 
   const handleToggleLike = async () => {
-    if (!activeStoryId || isActionPending || !ensureAuthenticated()) {
+    if (!activeStoryId || isActionPending || !ensureAuthenticated('like')) {
       return
     }
     setIsActionPending(true)
@@ -975,19 +927,25 @@ function StoryViewerModal({
                   type="button"
                   onClick={handleToggleLike}
                   disabled={isActionPending}
-                  className={`inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl px-1.5 text-xs font-semibold transition ${activePost?.likedByViewer ? 'text-pink-300' : 'text-white/95'} hover:bg-white/10`}
+                  className={`grid size-11 shrink-0 cursor-pointer place-items-center rounded-full transition hover:bg-white/10 disabled:cursor-progress ${activePost?.likedByViewer ? 'text-rose-500' : 'text-white/95'}`}
                   aria-label={labels.like}
+                  aria-pressed={Boolean(activePost?.likedByViewer)}
                 >
-                  <HeartIcon filled={Boolean(activePost?.likedByViewer)} />
+                  <span
+                    key={activePost?.likedByViewer ? 'liked' : 'idle'}
+                    className={`inline-flex ${activePost?.likedByViewer ? 'action-pop' : ''}`}
+                  >
+                    <HeartIcon filled={Boolean(activePost?.likedByViewer)} className="size-7" />
+                  </span>
                 </button>
 
                 <button
                   type="button"
                   onClick={handleShare}
-                  className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl px-1.5 text-xs font-semibold text-white/95 transition hover:bg-white/10"
+                  className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-white/95 transition hover:bg-white/10"
                   aria-label={labels.share}
                 >
-                  <ShareIcon />
+                  <ShareIcon className="size-7" />
                 </button>
               </form>
             </div>
