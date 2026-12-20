@@ -1,5 +1,5 @@
 import { apiRequest } from '../lib/apiClient.js'
-import type { Post, Comment, User, ApiResponse, PaginatedResponse } from '../types'
+import type { Post, Comment, User, ApiResponse } from '../types'
 
 async function readDirectUploadResponse(response: Response, fallbackMessage: string): Promise<any> {
   let payload: any = null

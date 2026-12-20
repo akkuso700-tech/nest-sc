@@ -41,9 +41,6 @@ export default defineConfig({
           if (id.includes('socket.io-client') || id.includes('engine.io-client')) {
             return 'vendor-realtime'
           }
-          if (id.includes('zod')) {
-            return 'vendor-validation'
-          }
           if (id.includes('react-helmet-async')) {
             return 'vendor-seo'
           }

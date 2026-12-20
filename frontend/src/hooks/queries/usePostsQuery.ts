@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { queryKeys } from '../../lib/queryKeys'
 import { getFeed, getTrendingTopics, getPostDetail, type GetFeedParams } from '../../services/postsService'
-import type { Post } from '../../types'
 
 export function useFeedQuery(params: GetFeedParams = {}, options: { enabled?: boolean } = {}) {
   return useQuery({
