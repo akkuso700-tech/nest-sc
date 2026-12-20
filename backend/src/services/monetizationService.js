@@ -387,63 +387,90 @@ async function getCreatorDashboard(userId) {
 
 async function requestPayout(userId, { amount, iban, fullName, bankName = '', taxOrIdNumber = '' }) {
   const numericAmount = Number(amount)
-  if (!numericAmount || numericAmount < ELIGIBILITY_REQUIREMENTS.minPayoutAmount) {
+  if (
+    !Number.isFinite(numericAmount) ||
+    numericAmount < ELIGIBILITY_REQUIREMENTS.minPayoutAmount
+  ) {
     throw new AppError(
       `Minimum çekilebilir tutar ₺${ELIGIBILITY_REQUIREMENTS.minPayoutAmount}'dir.`,
       400,
     )
   }
 
-  const wallet = await getOrCreateWallet(userId)
-  if (wallet.balance < numericAmount) {
-    throw new AppError('Yetersiz bakiye.', 400)
-  }
-
-  const cleanIban = iban.replace(/\s+/g, '').toUpperCase()
+  const cleanIban = String(iban || '').replace(/\s+/g, '').toUpperCase()
   if (!cleanIban.startsWith('TR') || cleanIban.length !== 26) {
     throw new AppError('Lütfen geçerli bir TR IBAN adresi giriniz (26 karakter).', 400)
   }
 
-  // Bakiyeden düş, bekleyen çekime aktar
-  wallet.balance -= numericAmount
-  wallet.pendingBalance += numericAmount
-  wallet.defaultPayoutAccount = {
-    fullName,
-    iban: cleanIban,
-    bankName,
-    taxOrIdNumber,
-    updatedAt: new Date(),
+  await getOrCreateWallet(userId)
+
+  // Bakiye kontrolü ve düşümü tek bir atomik işlemde yapılır: eşzamanlı iki talep
+  // aynı bakiyeyi okuyup ikisi birden onaylanamaz.
+  const wallet = await Wallet.findOneAndUpdate(
+    { user: userId, balance: { $gte: numericAmount } },
+    {
+      $inc: { balance: -numericAmount, pendingBalance: numericAmount },
+      $set: {
+        defaultPayoutAccount: {
+          fullName,
+          iban: cleanIban,
+          bankName,
+          taxOrIdNumber,
+          updatedAt: new Date(),
+        },
+      },
+    },
+    { returnDocument: 'after' },
+  )
+
+  if (!wallet) {
+    throw new AppError('Yetersiz bakiye.', 400)
   }
-  await wallet.save()
 
-  // Çekim talebi oluştur
-  const payoutRequest = await PayoutRequest.create({
-    user: userId,
-    wallet: wallet._id,
-    amount: numericAmount,
-    currency: wallet.currency,
-    fullName,
-    iban: cleanIban,
-    bankName,
-    taxOrIdNumber,
-    status: 'pending',
-  })
+  let payoutRequest = null
 
-  // Transaction defter kaydı
-  await Transaction.create({
-    user: userId,
-    wallet: wallet._id,
-    type: 'payout_withdrawal',
-    amount: numericAmount,
-    platformFee: 0,
-    netAmount: -numericAmount,
-    currency: wallet.currency,
-    status: 'pending',
-    title: 'Banka Çekim Talebi',
-    description: `${cleanIban} nolu hesaba transfer talebi`,
-    referenceModel: 'PayoutRequest',
-    referenceId: payoutRequest._id,
-  })
+  try {
+    // Çekim talebi oluştur
+    payoutRequest = await PayoutRequest.create({
+      user: userId,
+      wallet: wallet._id,
+      amount: numericAmount,
+      currency: wallet.currency,
+      fullName,
+      iban: cleanIban,
+      bankName,
+      taxOrIdNumber,
+      status: 'pending',
+    })
+
+    // Transaction defter kaydı
+    await Transaction.create({
+      user: userId,
+      wallet: wallet._id,
+      type: 'payout_withdrawal',
+      amount: numericAmount,
+      platformFee: 0,
+      netAmount: -numericAmount,
+      currency: wallet.currency,
+      status: 'pending',
+      title: 'Banka Çekim Talebi',
+      description: `${cleanIban} nolu hesaba transfer talebi`,
+      referenceModel: 'PayoutRequest',
+      referenceId: payoutRequest._id,
+    })
+  } catch (error) {
+    // Kayıtlar oluşturulamazsa düşülen tutarı geri ver.
+    await Wallet.updateOne(
+      { _id: wallet._id },
+      { $inc: { balance: numericAmount, pendingBalance: -numericAmount } },
+    )
+
+    if (payoutRequest?._id) {
+      await PayoutRequest.deleteOne({ _id: payoutRequest._id }).catch(() => {})
+    }
+
+    throw error
+  }
 
   return payoutRequest
 }

@@ -37,3 +37,6 @@ Thumbs.db
 .codex/
 backend/public/
 deploy/hostinger/artifacts/
+
+# MinIO credentials (copy of minio.env.example)
+deploy/minio/minio.env

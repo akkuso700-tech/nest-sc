@@ -101,6 +101,7 @@ function getSafeRecommendationContext(recommendation) {
 
 const MOBILE_CONTENT_COLLAPSE_LIMIT = 92
 const MORE_LABEL_RESERVED_CHARS = 16
+const COLLAPSED_MAX_LINES = 3
 const VIEW_TRACK_THRESHOLD = 0.6
 const VIEW_TRACK_DELAY_MS = 1000
 const LOOP_VIEW_METRIC_MIN_VISIBLE_MS = 250
@@ -113,14 +114,26 @@ let loopGlobalMuted = false
 const trackedPostViews = new Set()
 const pendingPostViews = new Set()
 
-function getCollapsedInlineText(content, limit) {
-  if (!content || content.length <= limit) {
+function getCollapsedInlineText(content, limit, maxLines = Infinity) {
+  if (!content) {
     return content
   }
 
-  let sliced = content.slice(0, limit)
+  const lines = content.split('\n')
+  const exceedsLines = lines.length > maxLines
+  const lineLimited = exceedsLines ? lines.slice(0, maxLines).join('\n') : content
 
-  if (content[limit] && !/\s/.test(content[limit])) {
+  if (!exceedsLines && content.length <= limit) {
+    return content
+  }
+
+  if (lineLimited.length <= limit) {
+    return `${lineLimited.trimEnd()} ...`
+  }
+
+  let sliced = lineLimited.slice(0, limit)
+
+  if (lineLimited[limit] && !/\s/.test(lineLimited[limit])) {
     const lastSpaceIndex = sliced.lastIndexOf(' ')
     if (lastSpaceIndex > 0) {
       sliced = sliced.slice(0, lastSpaceIndex)
@@ -540,15 +553,18 @@ function PostCard({
   const views = localPost.views ?? localPost.stats?.views ?? 0
   const isOwnPost = Boolean(user && author && user.username === author.username)
   const canViewInsights = Boolean(isOwnPost || user?.role === 'admin')
-  const shouldCollapseInline = content.length > MOBILE_CONTENT_COLLAPSE_LIMIT
   const collapsedInlineContent = useMemo(
     () =>
-      getCollapsedInlineText(
-        content,
-        Math.max(24, MOBILE_CONTENT_COLLAPSE_LIMIT - MORE_LABEL_RESERVED_CHARS),
-      ),
+      content.length > MOBILE_CONTENT_COLLAPSE_LIMIT || content.split('\n').length > COLLAPSED_MAX_LINES
+        ? getCollapsedInlineText(
+            content,
+            Math.max(24, MOBILE_CONTENT_COLLAPSE_LIMIT - MORE_LABEL_RESERVED_CHARS),
+            COLLAPSED_MAX_LINES,
+          )
+        : content,
     [content],
   )
+  const shouldCollapseInline = collapsedInlineContent !== content
   const replyTarget = useMemo(
     () => (replyTargetId ? findCommentById(quickComments, replyTargetId) : null),
     [quickComments, replyTargetId],
@@ -1794,20 +1810,48 @@ function PostCard({
 
   async function handleSaveEditedPost() {
     const nextText = `${editDraft || ''}`.trim()
+    const currentMedia = Array.isArray(mediaItems) ? mediaItems : []
+    const textChanged = nextText !== content.trim()
+    const mediaChanged =
+      editMediaItems.length !== currentMedia.length ||
+      editMediaItems.some((item, index) => item?.url !== currentMedia[index]?.url)
 
-    if (!nextText || nextText === content.trim()) {
+    if (!nextText) {
+      setToast({
+        message: t('postDetail.editTextRequired', { defaultValue: 'Gonderi metni bos olamaz.' }),
+        tone: 'error',
+      })
+      return
+    }
+
+    if (!textChanged && !mediaChanged) {
       setIsEditModalOpen(false)
       return
     }
 
+    const updates = {}
+    if (textChanged) updates.text = nextText
+    if (mediaChanged) {
+      updates.media = editMediaItems.map((item) => ({
+        url: item.url,
+        type: item.type === 'video' ? 'video' : 'image',
+        ...(item.posterUrl ? { posterUrl: item.posterUrl } : {}),
+        ...(Number(item.durationSeconds) > 0 ? { durationSeconds: Number(item.durationSeconds) } : {}),
+      }))
+    }
+
     setIsEditSubmitting(true)
     try {
-      const payload = await updatePost(postId, {
-        text: nextText,
-        media: editMediaItems,
-      })
-      setLocalPost(payload.post)
+      const payload = await updatePost(postId, updates)
+      if (payload?.post) {
+        setLocalPost(payload.post)
+      }
       setIsEditModalOpen(false)
+    } catch (error) {
+      setToast({
+        message: error?.message || t('postDetail.editFailed', { defaultValue: 'Gonderi guncellenemedi.' }),
+        tone: 'error',
+      })
     } finally {
       setIsEditSubmitting(false)
     }
@@ -2178,7 +2222,7 @@ function PostCard({
                 ) : (
                   <div>
                     <p className="w-full text-left text-[15px] leading-relaxed text-text font-normal whitespace-pre-line break-words">
-                      <span className={shouldCollapseInline ? 'line-clamp-2' : ''}>
+                      <span>
                         <HashtagText
                           text={shouldCollapseInline ? collapsedInlineContent : content}
                           onHashtagClick={handleTopicNavigate}

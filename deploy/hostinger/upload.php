@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+// Yavaş bağlantılarda 30 saniyelik PHP kesilmesini önle (5 dakika sınır)
+@set_time_limit(300);
+@ini_set('max_execution_time', '300');
+
 header('Content-Type: application/json; charset=utf-8');
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: POST, PATCH, OPTIONS');
@@ -47,7 +51,26 @@ function sanitize_file_name(string $value, string $fallback = 'file.bin'): strin
     $value = preg_replace('/[^a-zA-Z0-9._-]+/', '-', $value) ?? '';
     $value = preg_replace('/-+/', '-', $value) ?? '';
     $value = trim($value, '-.');
-    return $value !== '' ? $value : $fallback;
+    if ($value === '') return $fallback;
+
+    // Files are served from this host by extension: anything that is not a
+    // known media type (html, svg, js, php, ...) is stored as .bin so it can
+    // never run as a page or script on this origin.
+    $extension = strtolower(pathinfo($value, PATHINFO_EXTENSION));
+    if (!is_allowed_media_extension($extension)) {
+        $value = pathinfo($value, PATHINFO_FILENAME) . '.bin';
+    }
+    return $value;
+}
+
+function is_allowed_media_extension(string $extension): bool
+{
+    return in_array(strtolower($extension), [
+        'jpg', 'jpeg', 'png', 'gif', 'webp', 'avif',
+        'mp4', 'm4v', 'mov', 'webm', 'mkv', 'ogv',
+        'ogg', 'mp3', 'wav', 'm4a', 'aac', 'opus',
+        'ts', 'm3u8', 'm4s',
+    ], true);
 }
 
 function resolve_public_base_url(string $configuredBaseUrl): string
@@ -113,6 +136,22 @@ function ensure_directory(string $directory): void
     }
 }
 
+// Diskin dolmasını önleyen hafif çöp toplayıcı (24 saatten eski yarım yüklemeleri siler)
+function clean_stale_sessions(string $sessionRoot): void
+{
+    if (!is_dir($sessionRoot) || mt_rand(1, 50) !== 1) return; // %2 olasılıkla çalışır
+    $now = time();
+    $files = @scandir($sessionRoot);
+    if (!is_array($files)) return;
+    foreach ($files as $file) {
+        if ($file === '.' || $file === '..') continue;
+        $filePath = $sessionRoot . DIRECTORY_SEPARATOR . $file;
+        if (is_file($filePath) && ($now - filemtime($filePath)) > 86400) {
+            @unlink($filePath);
+        }
+    }
+}
+
 function session_paths(string $sessionRoot, array $payload): array
 {
     $id = (string)$payload['uploadId'];
@@ -145,6 +184,7 @@ function handle_direct_upload(
 ): void {
     $payload = read_upload_ticket($secret);
     ensure_directory($sessionRoot);
+    clean_stale_sessions($sessionRoot);
     $paths = session_paths($sessionRoot, $payload);
     $targetDirectory = rtrim($uploadRoot, '/\\') . DIRECTORY_SEPARATOR . 'ingest';
     $targetPath = $targetDirectory . DIRECTORY_SEPARATOR . $payload['uploadId'] . $payload['extension'];
@@ -271,6 +311,11 @@ $folder = sanitize_segment((string)($_POST['folder'] ?? 'uploads'), 'uploads');
 $targetDir = rtrim($UPLOAD_ROOT, '/\\') . DIRECTORY_SEPARATOR . $folder;
 ensure_directory($targetDir);
 $safeExt = preg_replace('/[^a-z0-9]+/', '', $extension) ?: 'bin';
+if (!is_allowed_media_extension($safeExt)) {
+    // A file whose content sniffs as an image may still be named "x.html";
+    // never let the client's extension make it a document on this origin.
+    $safeExt = 'bin';
+}
 $fileBase = sanitize_segment(pathinfo($originalName, PATHINFO_FILENAME), 'file');
 $requestedTargetName = sanitize_file_name((string)($_POST['target_name'] ?? ''), '');
 $preserveName = ((string)($_POST['preserve_name'] ?? '') === '1');

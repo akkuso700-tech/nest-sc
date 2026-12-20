@@ -469,6 +469,33 @@ async function uploadBufferToRemoteStorage({
   throw new AppError('Remote storage provider is not enabled.', 500)
 }
 
+const SAFE_REMOTE_EXTENSIONS = new Set([
+  '.jpg', '.jpeg', '.png', '.gif', '.webp', '.avif',
+  '.mp4', '.m4v', '.mov', '.webm', '.mkv', '.ogv',
+  '.ogg', '.mp3', '.wav', '.m4a', '.aac', '.opus',
+  '.ts', '.m3u8', '.m4s',
+])
+
+// The remote storage keeps the extension of the name it is given, and the
+// media host serves files by extension. The client's file name ("x.html")
+// must never decide it: take it from the stored local file, whose extension
+// the server chose, and fall back to ".bin" for anything that is not media.
+function resolveRemoteFileName(file) {
+  const localExtension = path.extname(file.path || '').toLowerCase()
+  const originalName = String(file.originalname || '')
+  const originalExtension = path.extname(originalName).toLowerCase()
+  const baseName = path.basename(originalName || file.path || 'upload', path.extname(originalName || file.path || ''))
+  let extension = '.bin'
+
+  if (SAFE_REMOTE_EXTENSIONS.has(localExtension)) {
+    extension = localExtension
+  } else if (!localExtension && SAFE_REMOTE_EXTENSIONS.has(originalExtension)) {
+    extension = originalExtension
+  }
+
+  return `${baseName || 'upload'}${extension}`
+}
+
 async function uploadLocalFileToRemoteStorage(file, {
   folder = 'uploads',
   uploadClass = '',
@@ -477,7 +504,7 @@ async function uploadLocalFileToRemoteStorage(file, {
     throw new AppError('Uploaded file path is missing.', 400)
   }
 
-  const originalName = file.originalname || path.basename(file.path) || 'upload.bin'
+  const originalName = resolveRemoteFileName(file)
   const mimeType = file.mimetype || 'application/octet-stream'
   let uploaded
 
@@ -550,9 +577,35 @@ async function uploadProfileDataImage(dataUri, { username = 'user', kind = 'avat
   }
 }
 
+async function uploadPostDataImage(dataUri, { username = 'user' } = {}) {
+  const { buffer, mimeType } = parseDataUriImage(dataUri)
+  const extension = resolveImageExtensionByMimeType(mimeType)
+  const fileName = buildUniqueFileName(`${sanitizeSegment(username, 'user')}-post${extension}`)
+
+  if (!isRemoteStorageEnabled()) {
+    return writeBufferToLocalUploads({ buffer, folder: 'posts', fileName })
+  }
+
+  try {
+    const uploaded = await uploadBufferToRemoteStorage({
+      buffer,
+      fileName,
+      folder: 'posts',
+      contentType: mimeType,
+    })
+
+    return uploaded.url
+  } catch (error) {
+    console.warn(`Remote post image upload failed, using local fallback for ${username}: ${error.message}`)
+    return writeBufferToLocalUploads({ buffer, folder: 'posts', fileName })
+  }
+}
+
 module.exports = {
   dataImagePattern,
   isRemoteStorageEnabled,
   uploadLocalFileToRemoteStorage,
+  resolveRemoteFileName,
   uploadProfileDataImage,
+  uploadPostDataImage,
 }

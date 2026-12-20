@@ -97,6 +97,7 @@ const envSchema = z.object({
   CORS_ORIGINS: z.string().optional(),
   COOKIE_DOMAIN: optionalTrimmedString(1),
   TRUST_PROXY: z.string().optional(),
+  CLIENT_IP_HEADER: optionalTrimmedString(1),
   UPLOADS_DIR: z.string().optional(),
   UPLOAD_DIR: z.string().optional(),
   MONGODB_URI: z
@@ -254,6 +255,13 @@ const env = {
   corsOrigins: uniqueCorsOrigins,
   cookieDomain: rawEnv.COOKIE_DOMAIN || undefined,
   trustProxy: parseBoolean(rawEnv.TRUST_PROXY, rawEnv.NODE_ENV === 'production'),
+  // A header holding the real client IP that the edge proxy always overwrites.
+  // Render is fronted by Cloudflare, so cf-connecting-ip is trustworthy there;
+  // elsewhere clients could forge it, so it is only used when configured.
+  clientIpHeader: (
+    rawEnv.CLIENT_IP_HEADER ||
+    (process.env.RENDER ? 'cf-connecting-ip' : '')
+  ).toLowerCase(),
   uploadsDir: rawEnv.UPLOADS_DIR || rawEnv.UPLOAD_DIR || path.resolve(process.cwd(), 'uploads'),
   mongoUri: rawEnv.MONGODB_URI,
   storageProvider: rawEnv.STORAGE_PROVIDER,

@@ -1,21 +1,50 @@
+# 1. Dizin listelemeyi kapat ve PHP/Script çalıştırmayı tamamen engelle
 Options -Indexes
 
-<FilesMatch "\.(php|phtml|phar|pl|py|cgi|sh)$">
+<FilesMatch "\.(php|phtml|phar|pl|py|cgi|sh|bash)$">
   Require all denied
 </FilesMatch>
 
+# 2. Bu alan adı yalnızca medya sunar. Tarayıcıda sayfa ya da script olarak
+#    çalışabilecek türler (HTML, SVG, XML, JS...) hiç sunulmaz; bu alan adı
+#    *.nest-sc.com altında olduğu için buradaki bir XSS API'ye ulaşabilir.
+<FilesMatch "\.(html?|xhtml|shtml|svgz?|xml|xsl|js|mjs|css|swf|pdf)$">
+  Require all denied
+</FilesMatch>
+
+# 3. Modern Medya ve HLS MIME Türleri (Sesli mesajlar dahil)
 <IfModule mod_mime.c>
   AddType image/avif .avif
   AddType image/webp .webp
+  AddType image/jpeg .jpg .jpeg
+  AddType image/png .png
+
+  # HLS & Video
   AddType application/vnd.apple.mpegurl .m3u8
-  AddType video/mp4 .mp4 .m4v .m4s
-  AddType video/quicktime .mov
-  AddType video/webm .webm
   AddType video/mp2t .ts
+  AddType video/mp4 .mp4 .m4v .m4s
+  AddType video/webm .webm
+  AddType video/quicktime .mov
+
+  # Sesli Mesajlar
+  AddType audio/mpeg .mp3
+  AddType audio/mp4 .m4a
+  AddType audio/ogg .ogg
+  AddType audio/webm .weba
+
+  # Bilinmeyen her şey ikili dosya olarak sunulur
+  AddType application/octet-stream .bin
 </IfModule>
 
+# 4. Önbellek Süreleri (mod_expires)
 <IfModule mod_expires.c>
   ExpiresActive On
+  ExpiresDefault "access plus 1 month"
+
+  # HLS Playlist (.m3u8) ASLA 1 yıl kilitlenmemeli (10 saniye)
+  ExpiresByType application/vnd.apple.mpegurl "access plus 10 seconds"
+
+  # Sabit Medyalar ve Video Segmentleri (1 yıl)
   ExpiresByType image/avif "access plus 1 year"
   ExpiresByType image/webp "access plus 1 year"
   ExpiresByType image/jpeg "access plus 1 year"
@@ -23,15 +52,40 @@ Options -Indexes
   ExpiresByType image/gif "access plus 1 year"
   ExpiresByType video/mp4 "access plus 1 year"
   ExpiresByType video/webm "access plus 1 year"
-  ExpiresByType video/ogg "access plus 1 year"
   ExpiresByType video/mp2t "access plus 1 year"
-  ExpiresByType application/vnd.apple.mpegurl "access plus 1 year"
+  ExpiresByType audio/mpeg "access plus 1 year"
+  ExpiresByType audio/mp4 "access plus 1 year"
 </IfModule>
 
+# 5. HTTP Başlıkları (Güvenlik, CORS, Streaming ve Byte-Range)
 <IfModule mod_headers.c>
-  Header set Cache-Control "public, max-age=31536000, immutable"
+  # Tarayıcı içerik türünü tahmin etmesin; bir dosya asla belge olarak çalışmasın
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Content-Security-Policy "default-src 'none'; sandbox"
+
+  # Medya olmayan her şeyi indirmeye zorla
+  <FilesMatch "\.(bin)$">
+    Header set Content-Disposition "attachment"
+  </FilesMatch>
+
+  # CORS İzinleri (Tüm kaynaklardan medya ve video erişimi)
   Header set Access-Control-Allow-Origin "*"
+  Header set Access-Control-Allow-Methods "GET, HEAD, OPTIONS"
+  Header set Access-Control-Allow-Headers "Range, Origin, Accept, X-Requested-With"
+  Header set Access-Control-Expose-Headers "Content-Length, Content-Range, Accept-Ranges"
+
+  # Safari ve HTML5 video akışı için zorunlu
   Header set Accept-Ranges "bytes"
+
+  # HLS .m3u8 için kısa süreli, video/resimler için kalıcı önbellek
+  <FilesMatch "\.(m3u8)$">
+    Header set Cache-Control "public, max-age=10, must-revalidate"
+  </FilesMatch>
+
+  <FilesMatch "\.(ts|m4s|mp4|webm|mov|webp|avif|jpg|jpeg|png|gif|mp3|m4a)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
 </IfModule>
 
-FileETag None
+# Byte-range doğrulamasını hızlandır
+FileETag MTime Size

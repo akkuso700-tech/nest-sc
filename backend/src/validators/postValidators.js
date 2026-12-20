@@ -23,8 +23,41 @@ const createPostSchema = z.object({
   query: z.object({}).default({}),
 })
 
+// Media coming back from the edit dialog is the post's own stored media
+// (relative paths, empty posterUrl, fractional durations) plus newly picked
+// images as data URLs. The controller matches existing items by url and
+// keeps their stored metadata, so this schema only needs to be permissive.
+const editableMediaUrlSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .refine(
+    (value) =>
+      /^https?:\/\//i.test(value) ||
+      value.startsWith('/') ||
+      /^data:image\/[a-zA-Z0-9.+-]+;base64,/.test(value),
+    'Invalid media url.',
+  )
+
+const editableMediaItemSchema = z.object({
+  url: editableMediaUrlSchema,
+  posterUrl: z.string().trim().optional(),
+  type: z.enum(['image', 'video']),
+  durationSeconds: z.coerce.number().min(0).max(600).optional(),
+})
+
+// No .default() here: in zod 4 defaults still fill omitted keys after
+// .partial(), which would wipe media / reset privacy on a text-only edit.
+const updatePostBodySchema = z.object({
+  title: z.string().trim().max(80).optional(),
+  text: z.string().trim().min(1).max(5000).optional(),
+  media: z.array(editableMediaItemSchema).max(4).optional(),
+  privacy: z.enum(['public', 'followers', 'private']).optional(),
+  contentType: z.enum(['post', 'loop']).optional(),
+})
+
 const updatePostSchema = z.object({
-  body: basePostBodySchema.partial().refine(
+  body: updatePostBodySchema.refine(
     (value) =>
       typeof value.text !== 'undefined' ||
       typeof value.title !== 'undefined' ||

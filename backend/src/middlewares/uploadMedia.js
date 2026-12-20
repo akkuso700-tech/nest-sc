@@ -22,6 +22,52 @@ function ensureUploadsDirectory() {
   fs.mkdirSync(uploadsRoot, { recursive: true })
 }
 
+// The stored file extension decides the Content-Type the static /uploads route
+// serves, so it must never come from the client-supplied file name (an "x.html"
+// upload with image magic bytes would otherwise be served as HTML).
+const SAFE_EXTENSION_BY_MIME_TYPE = {
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/pjpeg': '.jpg',
+  'image/png': '.png',
+  'image/gif': '.gif',
+  'image/webp': '.webp',
+  'video/mp4': '.mp4',
+  'video/webm': '.webm',
+  'video/quicktime': '.mov',
+  'video/x-matroska': '.mkv',
+  'video/ogg': '.ogv',
+  'audio/mpeg': '.mp3',
+  'audio/mp3': '.mp3',
+  'audio/wav': '.wav',
+  'audio/x-wav': '.wav',
+  'audio/wave': '.wav',
+  'audio/webm': '.webm',
+  'audio/ogg': '.ogg',
+  'application/ogg': '.ogg',
+  'audio/mp4': '.m4a',
+  'audio/x-m4a': '.m4a',
+  'audio/aac': '.m4a',
+}
+
+function resolveSafeUploadExtension(mimeType) {
+  const normalizedMimeType = String(mimeType || '').split(';')[0].trim().toLowerCase()
+
+  if (SAFE_EXTENSION_BY_MIME_TYPE[normalizedMimeType]) {
+    return SAFE_EXTENSION_BY_MIME_TYPE[normalizedMimeType]
+  }
+
+  if (normalizedMimeType.startsWith('video/')) {
+    return '.mp4'
+  }
+
+  if (normalizedMimeType.startsWith('audio/')) {
+    return '.webm'
+  }
+
+  return '.jpg'
+}
+
 function createStorage(targetDirectory) {
   return multer.diskStorage({
     destination(req, file, callback) {
@@ -30,7 +76,7 @@ function createStorage(targetDirectory) {
       callback(null, fullDirectory)
     },
     filename(req, file, callback) {
-      const extension = path.extname(file.originalname || '')
+      const extension = resolveSafeUploadExtension(file.mimetype)
       callback(
         null,
         `${Date.now()}-${crypto.randomUUID().slice(0, 8)}${extension}`,
@@ -508,6 +554,7 @@ module.exports = {
   DEFAULT_MEDIA_FILE_BYTES,
   LOOP_VIDEO_FILE_BYTES,
   resolvePostMediaFileSizeLimit,
+  resolveSafeUploadExtension,
   createUploadMiddleware,
   buildMediaItems,
   removeUploadedFiles,

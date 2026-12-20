@@ -7,6 +7,7 @@ const { Notification } = require('../models/Notification')
 const { CallLog } = require('../models/CallLog')
 const { AppError } = require('../utils/AppError')
 const { parseCookieHeader } = require('../utils/cookies')
+const { isOriginAllowed } = require('../config/cors')
 const { verifyAccessToken, serializeUser } = require('../utils/tokens')
 const {
   createMessageAndNotify,
@@ -109,12 +110,29 @@ const onlineUsers = new Map()
 const activeCalls = new Map()
 const userActiveCall = new Map()
 
+// The `cors` option only guards HTTP long-polling. A WebSocket upgrade is not
+// subject to CORS, and in production the auth cookies are SameSite=None, so
+// without this check any website could open a socket with a visitor's cookies
+// and read their realtime events. Browsers always send Origin on the upgrade;
+// clients without one (native apps, server scripts) are not affected.
+function allowSocketRequest(req, callback) {
+  const origin = req?.headers?.origin
+
+  if (!origin || isOriginAllowed(origin)) {
+    callback(null, true)
+    return
+  }
+
+  callback('Origin not allowed', false)
+}
+
 function initSocketServer(server) {
   const io = new Server(server, {
     cors: {
       origin: env.corsOrigins,
       credentials: true,
     },
+    allowRequest: allowSocketRequest,
   })
 
   io.use(socketAuth)
@@ -561,4 +579,4 @@ function initSocketServer(server) {
   return io
 }
 
-module.exports = { initSocketServer }
+module.exports = { initSocketServer, allowSocketRequest }

@@ -19,6 +19,7 @@ const { sanitizeRequest } = require('./middlewares/sanitizeRequest')
 const { notFound } = require('./middlewares/notFound')
 const { errorHandler } = require('./middlewares/errorHandler')
 const { AppError } = require('./utils/AppError')
+const { resolveClientIp: resolveTrustedClientIp } = require('./utils/clientIp')
 const { frontendIndexHtml } = require('./frontendIndexHtml')
 const {
   accessTokenCookieName,
@@ -59,31 +60,10 @@ function resolveFrontendDistDir() {
 }
 
 function resolveClientIp(req) {
-  if (env.trustProxy) {
-    const cfConnectingIp = String(req.headers['cf-connecting-ip'] || '').trim()
-    if (cfConnectingIp) {
-      return cfConnectingIp
-    }
-
-    const xRealIp = String(req.headers['x-real-ip'] || '').trim()
-    if (xRealIp) {
-      return xRealIp
-    }
-
-    const xForwardedFor = String(req.headers['x-forwarded-for'] || '').trim()
-    if (xForwardedFor) {
-      const [firstIp] = xForwardedFor
-        .split(',')
-        .map((item) => item.trim())
-        .filter(Boolean)
-
-      if (firstIp) {
-        return firstIp
-      }
-    }
-  }
-
-  return req.ip || req.socket?.remoteAddress || 'unknown'
+  return resolveTrustedClientIp(req, {
+    trustProxy: env.trustProxy,
+    clientIpHeader: env.clientIpHeader,
+  })
 }
 
 function normalizeOrigin(origin) {
@@ -151,6 +131,21 @@ function enforceCookieCsrfProtection(req, res, next) {
   }
 
   return next(new AppError('CSRF validation failed for cookie-authenticated request.', 403))
+}
+
+const INLINE_UPLOAD_EXTENSION_PATTERN =
+  /\.(jpe?g|png|gif|webp|avif|mp4|webm|mov|mkv|ogv|ogg|mp3|wav|m4a|m3u8|ts|m4s)$/i
+
+// User uploads share the site's origin, so they must never be rendered as a
+// document: no MIME sniffing, a locked-down CSP, and anything that is not a
+// known media type is forced to download.
+function setUploadSecurityHeaders(res, filePath) {
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox")
+
+  if (!INLINE_UPLOAD_EXTENSION_PATTERN.test(String(filePath || ''))) {
+    res.setHeader('Content-Disposition', 'attachment')
+  }
 }
 
 function shouldSkipWriteRateLimit(req) {
@@ -289,6 +284,7 @@ function createApp() {
     immutable: true,
     etag: true,
     lastModified: true,
+    setHeaders: setUploadSecurityHeaders,
   }
 
   app.use('/uploads', express.static(staticUploadsDirectory, staticUploadsOptions))

@@ -27,7 +27,8 @@ const {
   serializePostForViewer,
   serializeCommentForViewer,
 } = require('../utils/socialSerializers')
-const { normalizeUserMedia } = require('../utils/mediaUrls')
+const { normalizeUserMedia, normalizeMediaUrl } = require('../utils/mediaUrls')
+const { dataImagePattern, uploadPostDataImage } = require('../services/mediaStorageService')
 const { serializeUser } = require('../utils/tokens')
 const { sanitizeTitle, slugifyTitle } = require('../utils/postSeo')
 const { env } = require('../config/env')
@@ -3509,6 +3510,38 @@ const deleteComment = asyncHandler(async (req, res) => {
   })
 })
 
+// Keeps stored metadata (hlsUrl, renditions, processing state, size) for media
+// the post already had, uploads newly added data-URL images, and rejects
+// anything else so an edit can never inject unprocessed media.
+async function resolveEditedPostMedia(existingMedia, incomingMedia, user) {
+  const existingByUrl = new Map()
+  for (const item of existingMedia) {
+    const plain = typeof item?.toObject === 'function' ? item.toObject() : item
+    if (!plain?.url) continue
+    existingByUrl.set(plain.url, plain)
+    existingByUrl.set(normalizeMediaUrl(plain.url), plain)
+  }
+
+  const resolved = []
+  for (const item of incomingMedia) {
+    const existing = existingByUrl.get(item.url) || existingByUrl.get(normalizeMediaUrl(item.url))
+    if (existing) {
+      resolved.push(existing)
+      continue
+    }
+
+    if (dataImagePattern.test(item.url)) {
+      const url = await uploadPostDataImage(item.url, { username: user?.username })
+      resolved.push({ type: 'image', url })
+      continue
+    }
+
+    throw new AppError('New videos cannot be added while editing a post.', 400)
+  }
+
+  return resolved
+}
+
 const updatePost = asyncHandler(async (req, res) => {
   const io = req.app.locals.io || null
   const post = await Post.findById(req.validated.params.postId)
@@ -3545,7 +3578,7 @@ const updatePost = asyncHandler(async (req, res) => {
   }
 
   if (typeof media !== 'undefined') {
-    post.media = media
+    post.media = await resolveEditedPostMedia(post.media || [], media, req.user)
   }
 
   if (typeof privacy !== 'undefined') {

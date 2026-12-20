@@ -415,8 +415,6 @@ function CommentComposerPreview({ preview, onRemove, removeLabel }) {
 
 const PostDetailCommentItem = lazy(() => import('./PostDetailCommentItem.jsx'))
 
-const MOBILE_COLLAPSED_TEXT_LIMIT = 150
-const DESKTOP_COLLAPSED_TEXT_LIMIT = 210
 const MOBILE_INLINE_MORE_TEXT_LIMIT = 92
 const DESKTOP_INLINE_MORE_TEXT_LIMIT = 140
 const MOBILE_UA_PATTERN = /Android|iPhone|iPad|iPod|IEMobile|Opera Mini/i
@@ -719,9 +717,6 @@ function PostDetailModal() {
   }, [currentMediaIndex, hasMultipleMedia, mediaItems])
   const canSubmitComment = editingCommentId ? Boolean(commentDraft.trim()) : Boolean(commentDraft.trim() || commentFile)
   const fullPostText = post?.text || ''
-  const shouldClampMobileText = fullPostText.length > MOBILE_COLLAPSED_TEXT_LIMIT
-  const shouldClampDesktopText = fullPostText.length > DESKTOP_COLLAPSED_TEXT_LIMIT
-  const shouldClampText = shouldClampMobileText
   const resolvedPostId = post?.id || post?._id || postId
   const canonicalPath = `/${lang}/posts/${resolvedPostId}${post?.slug ? `/${post.slug}` : ''}`
   const collapsedMobileText = useMemo(
@@ -732,6 +727,11 @@ function PostDetailModal() {
     () => getCollapsedInlineText(fullPostText, DESKTOP_INLINE_MORE_TEXT_LIMIT),
     [fullPostText],
   )
+  // The "more" button must appear whenever the text was actually shortened,
+  // otherwise the user only sees "..." with no way to read the rest.
+  const shouldClampMobileText = collapsedMobileText !== fullPostText
+  const shouldClampDesktopText = collapsedDesktopText !== fullPostText
+  const shouldClampText = shouldClampMobileText || shouldClampDesktopText
   const sharePayload = useMemo(
     () => buildPostSharePayload({ post, postId: resolvedPostId, lang }),
     [lang, post, resolvedPostId],
