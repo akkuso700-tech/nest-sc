@@ -1,4 +1,5 @@
 import { resolveMediaUrl } from '../../utils/media.js'
+import { SendIcon } from './PostCardIcons.jsx'
 import { renderHighlightedDraft } from './components/composer/ComposerHighlightedDraft.jsx'
 
 function CloseIcon({ className = 'size-4' }) {
@@ -33,24 +34,6 @@ function PhotoIcon({ className = 'size-4' }) {
       <rect x="4" y="5" width="16" height="14" rx="3" />
       <circle cx="9" cy="10" r="1.5" />
       <path d="m20 15-4.5-4.5L8 18" />
-    </svg>
-  )
-}
-
-function SendIcon({ className = 'size-4' }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden="true"
-    >
-      <path d="M21 3 10 14" />
-      <path d="m21 3-7 18-4-7-7-4 18-7Z" />
     </svg>
   )
 }

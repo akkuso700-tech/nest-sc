@@ -56,23 +56,7 @@ export function VideoIcon({ className = 'size-5' }) {
   )
 }
 
-export function SendIcon({ className = 'size-5' }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.1"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={`${className} transition-transform duration-200`}
-      aria-hidden="true"
-    >
-      <path d="m22 2-7 20-4-9-9-4Z" />
-      <path d="M22 2 11 13" />
-    </svg>
-  )
-}
+export { SendIcon } from '../features/posts/PostCardIcons.jsx'
 
 export function MoreIcon({ className = 'size-5' }) {
   return (

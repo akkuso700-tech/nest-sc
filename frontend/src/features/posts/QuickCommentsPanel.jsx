@@ -11,6 +11,7 @@ import {
   MoreIcon,
 } from './PostCardIcons.jsx'
 import { PhotoIcon } from './PostComposerIcons.jsx'
+import { SendIcon } from './PostCardIcons.jsx'
 import ShareMenuPopover from './ShareMenuPopover.jsx'
 import { PostActionBar } from './components/PostActionBar.jsx'
 import { renderHighlightedDraft } from './components/composer/ComposerHighlightedDraft.jsx'
@@ -442,9 +443,7 @@ function QuickCommentsPanel({
             aria-label={t('postDetail.sendComment')}
             title={t('postDetail.sendComment')}
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className="size-5" aria-hidden="true">
-              <path d="M3 12 20 4l-4.5 16-4-6-8.5-2z" />
-            </svg>
+            <SendIcon />
           </button>
         </div>
       ) : null}

@@ -20,6 +20,7 @@ import { MOBILE_VIEWPORT_QUERY, useMediaQuery } from '../../hooks/useMediaQuery.
 import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 import ShareMenuPopover from './ShareMenuPopover.jsx'
 import { ActionIconButton, PostActionBar } from './components/PostActionBar.jsx'
+import { SendIcon } from './PostCardIcons.jsx'
 import { applyOptimisticToggle } from './actions/postActionModel.js'
 import PostLikesModal from './PostLikesModal.jsx'
 import PostInsightsModal from './PostInsightsModal.jsx'
@@ -106,20 +107,6 @@ function BellIcon({ className = 'size-5' }) {
           <path d="M8 18h8" />
           <path d="M6 18h12l-1.6-2.2V11a4.4 4.4 0 1 0-8.8 0v4.8L6 18Z" />
           <path d="M10 20a2 2 0 0 0 4 0" />
-        </>
-      }
-    />
-  )
-}
-
-function SendIcon({ className = 'size-5' }) {
-  return (
-    <Icon
-      className={className}
-      path={
-        <>
-          <path d="M21 3 10 14" />
-          <path d="m21 3-7 18-4-7-7-4 18-7Z" />
         </>
       }
     />

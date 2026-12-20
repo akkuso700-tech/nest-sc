@@ -5,7 +5,7 @@ import UserAvatar from '../../components/common/UserAvatar.jsx'
 import VerifiedBadge from '../../components/common/VerifiedBadge.jsx'
 import { useAuth } from '../../store/AuthContext.jsx'
 import { useLoginPrompt } from '../../components/auth/LoginPromptProvider.jsx'
-import { HeartIcon, ShareIcon } from '../posts/PostCardIcons.jsx'
+import { HeartIcon, SendIcon, ShareIcon } from '../posts/PostCardIcons.jsx'
 import { useAdaptiveVideoSource } from '../../hooks/useAdaptiveVideoSource.js'
 import { useAccessibleDialog } from '../../hooks/useAccessibleDialog.js'
 import { prefetchHlsVideo } from '../../utils/hlsPreload.js'
@@ -25,24 +25,6 @@ import {
 import { deleteComment as deleteStoryReplyComment } from '../../services/postsService.js'
 
 const IMAGE_STORY_DURATION_MS = 5000
-
-function SendIcon({ className = 'size-5.5' }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.1"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={`${className} transition-transform duration-200`}
-      aria-hidden="true"
-    >
-      <path d="m22 2-7 20-4-9-9-4Z" />
-      <path d="M22 2 11 13" />
-    </svg>
-  )
-}
 
 function normalizeStoryMeta(storyMeta) {
   if (!storyMeta || typeof storyMeta !== 'object') {
@@ -919,7 +901,7 @@ function StoryViewerModal({
                   aria-label={labels.sendReply}
                   data-story-no-hold
                 >
-                  <SendIcon />
+                  <SendIcon className="size-5.5" />
                 </button>
                 </div>
 
